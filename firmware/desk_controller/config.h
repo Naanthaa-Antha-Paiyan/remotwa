@@ -29,6 +29,7 @@ enum ActionType : uint8_t {
   A_COUNTDOWN,        // param = minutes 1..180: start / pause / resume the countdown timer; 0 = reset it
   A_FAN_TOGGLE,       // param = speed 1..5: if the fan is assumed ON send the power code (off), otherwise set that speed (which turns it on)
   A_TYPE_SECRET,      // param = text slot: types the text like A_TYPE_TEXT, but it is a password: never printed to serial or shown on the OLED; the web app hides it
+  A_SET_TARGET,       // param = 0 next (fan > AC > light > fan), 1 fan, 2 AC, 3 light: sets which appliance the knob controls (when the knob follows the last key)
 };
 
 struct Action { ActionType type; int16_t param; };
@@ -43,7 +44,7 @@ struct KnobCtx { KnobTurn turn; int8_t step; Action push; };
 
 enum Target : uint8_t { T_NONE = 0, T_FAN, T_AC, T_LIGHT };
 
-// Physical key ids: 0-3 = TOP row left to right, 4-7 = BOTTOM row left to right, 8 = big red key.
+// Physical key ids: 0-3 = TOP row left to right, 4-7 = BOTTOM row left to right, 8 = the big hero key.
 const int kNumKeys = 9;
 const int kNumMacros = 4;
 const int kNumTexts = 8, kTextMax = 24;      // text slots used by Open app / Type text (printable ASCII)

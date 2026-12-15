@@ -141,7 +141,7 @@ export function App() {
     <div className={`app${tab === 'display' ? ' wide' : ''}`}>
       <a className="skip" href="#main">Skip to content</a>
       <header className="header">
-        <div className="brand">remotwa <small>configurator</small></div>
+        <div className="brand"><img src="/favicon-32.png" width="22" height="22" alt="" style={{ verticalAlign: '-5px', marginRight: 8, borderRadius: 5 }} />remotwa <small>configurator</small></div>
         <div className="conn" aria-label="connection">
           <span className={`status-chip ${chipClass}`} role="status" aria-live="polite"><span className="dot" aria-hidden="true" />{chipText}</span>
           {connected && (
@@ -165,7 +165,7 @@ export function App() {
 
       {!supported && (
         <div className="banner error" role="alert">
-          <span><b>This browser can't use Bluetooth.</b> Open <code>http://localhost:5173</code> in <b>Chrome</b> or <b>Edge</b> (desktop or Android). Safari and Firefox don't support Web Bluetooth. You can still edit the display and export a configuration here.</span>
+          <span><b>This browser can't talk to the board.</b> Open <code>http://localhost:5173</code> in <b>Chrome</b> or <b>Edge</b> on your computer (or use the remotwa tray app). Safari, Firefox and phones don't support WebHID. You can still edit the display and export a configuration here.</span>
         </div>
       )}
       {lost && (
@@ -212,14 +212,14 @@ export function App() {
         {editorTab && !d.draft && (
           <div className="card empty">
             <h2>Connect your remotwa</h2>
-            <p>Turn the controller on, then connect over Bluetooth to read its configuration. Everything stays on this computer.</p>
+            <p>Turn the controller on and pair it in Windows (Settings, Bluetooth &amp; devices), then connect to read its configuration. It uses the same Bluetooth link as the keyboard. Everything stays on this computer.</p>
             <button className="btn primary" onClick={() => void d.connect()} disabled={!supported || working} aria-busy={working}>{working ? 'Connecting…' : 'Connect'}</button>
             <details className="how">
               <summary>What happens when I click Connect?</summary>
               <ol>
-                <li>Your browser shows its own list of nearby Bluetooth devices. Pick <b>remotwa</b> and press <b>Pair</b>.</li>
-                <li>Browsers require this click for every new pairing, so a page can't connect to a device on its own the first time.</li>
-                <li>Not in the list? Check the board is on, close other apps that hold it (a phone, another browser tab), and on Windows remove an old "remotwa" in Settings → Bluetooth, then try again.</li>
+                <li>Your browser shows the HID devices Windows can see. Pick the entry named <b>Unknown Device (303A:8001)</b> (that is the remotwa; Windows gives Bluetooth HID devices no name) and press <b>Connect</b>.</li>
+                <li>Browsers require this click the first time. After that the page finds the board by itself every time it opens, and when the board comes back after being off.</li>
+                <li>Not in the list? Check the board is on and paired in Windows Settings, Bluetooth &amp; devices (type the 6-digit code shown on the board's screen). If it is listed there but not here, remove it, switch the board off and on, and pair it again.</li>
               </ol>
             </details>
           </div>

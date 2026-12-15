@@ -9,6 +9,8 @@ Widgets are full-screen info views a key can bring up on the OLED. Any other key
 | 3 | Next prayer | Prayer name, its time and the time left (for example `15:42  in 1h 23m`) |
 | 4 | Connection | Uptime, how long the deck has been linked over Bluetooth, number of links and whether the PC keyboard link is up |
 | 5 | System info | Firmware version, build date and time, free heap and its low-water mark, app size, free file space, uptime |
+| 6 | PC stats | CPU, RAM and disk load of the PC as bars with percentages (GPU row appears when a value is sent) |
+| 7 | YouTube | Subscribers, and the views and likes of the latest upload with its title |
 
 ## Key actions (Keys & knob → action → Widgets (OLED))
 - **Show a widget**: pick the widget and how long (until I press something, or 5-60 s).
@@ -38,3 +40,17 @@ Commands: 13 SET_TIME `[u32 LE local seconds]`, 14 PREVIEW_WIDGET `[id]` (shows 
 
 ## Tests
 Config encoding, date conversion (including 2024-02-29), duration and clock formatting, next-prayer selection and the timer state machine run on the board (`x` over serial). The web side is covered by `codec.test.ts`, `library.test.ts` and `DeckClient.test.ts`. How the screens look, the blink and real timing need the board.
+
+## PC stats and YouTube (firmware 1.4.0, Windows tray app)
+The numbers come from the remotwa tray app over the vendor HID channel (channel 6, see `ble-protocol.md`), so the board needs no Wi-Fi and the PC must be on and the app running. The board keeps the last values in RAM only.
+- **PC stats (widget 6):** the app sends CPU (all cores), memory in use and the system drive's used space every 3 seconds. No setup. Without data the widget says "Waiting for PC"; if the app stops it says "PC not sending" after 15 s. GPU is not sent (no vendor-neutral source without extra tools), the row appears only if a value is sent.
+- **YouTube (widget 7):** subscribers (the whole number up to 999999, then short: 1.2M, 25M), then, then the views (eye icon) and likes (thumbs-up icon) of the latest upload and its title. Set it in Display > Widgets (inside the tray app only): the channel handle (@name) or channel ID and a free **YouTube Data API v3 key** (Google Cloud console: create a project, enable the API, create an API key). The app asks YouTube for the public numbers every 10 minutes (about 3 quota units each, far below the free 10 000 a day) and again when the board connects. The key is stored on the PC only, encrypted with Windows' per-user protection (`%APPDATA%\remotwa-desktop\youtube.json`). Shows "(old)" if the numbers are over an hour old. Hidden subscriber counts show "hidden"; hidden likes show "-".
+- **Not done: Instagram.** It has no public API for personal accounts (needs a Business or Creator account with the Instagram Graph API and an expiring token); left out of this first version.
+- Both can be used like any widget: **Show a widget**, in **My widgets** for the cycle key, or the **Try one on the board** buttons (a preview now also wakes the screen).
+
+## Key action: switch the knob target (firmware 1.4.0)
+Action **Knob target > Switch what the knob controls** (action type 24): *next* (fan, AC, light, fan ...), or pick the fan, the AC or the light. It sets which appliance the knob turns, without sending any IR. It only matters when Settings > Knob is "Follows the last key I pressed"; with the knob locked to one appliance or to its own actions the banner says "knob is locked" and nothing changes. The banner shows `knob: AC`. Works from a key, a hold, a macro step or the knob override.
+
+## Still planned
+- Social: Instagram followers and last-post numbers (see above), and the layout for it.
+- A GPU load row, if there is a simple source that works without extra programs.

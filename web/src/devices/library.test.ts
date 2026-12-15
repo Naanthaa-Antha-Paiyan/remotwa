@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { actionValid } from '../protocol/codec';
 import { ActionType } from '../protocol/ids';
-import { DEVICE_LIBRARY, MACRO_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, defaultParam, describeAction, findCommand, shortAction } from './library';
+import { DEVICE_LIBRARY, KNOB_DEVICE, MACRO_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, defaultParam, describeAction, findCommand, shortAction } from './library';
 import { comboParam, describeCombo, MOD, textProblem } from './keyboard';
 
 describe('device library', () => {
-  const all = [...DEVICE_LIBRARY, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, MACRO_DEVICE];
+  const all = [...DEVICE_LIBRARY, KNOB_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, MACRO_DEVICE];
   it('every command (with every parameter) is a valid firmware action', () => {
     for (const d of all) for (const c of d.commands) {
       if (c.params) for (const p of c.params) expect(actionValid({ type: c.type, param: p.value }), `${c.id}/${p.value}`).toBe(true);
@@ -82,5 +82,18 @@ describe('fan toggle action', () => {
   });
   it('validates and round-trips through the config codec', () => {
     expect(actionValid({ type: ActionType.FanToggle, param: 2 })).toBe(true); expect(actionValid({ type: ActionType.FanToggle, param: 0 })).toBe(false); expect(actionValid({ type: ActionType.FanToggle, param: 6 })).toBe(false);
+  });
+});
+
+describe('knob target action and the new widgets', () => {
+  it('is valid for next / fan / AC / light only and has readable texts', () => {
+    for (const p of [0, 1, 2, 3]) expect(actionValid({ type: ActionType.SetTarget, param: p })).toBe(true);
+    expect(actionValid({ type: ActionType.SetTarget, param: 4 })).toBe(false); expect(actionValid({ type: ActionType.SetTarget, param: -1 })).toBe(false);
+    expect(describeAction({ type: ActionType.SetTarget, param: 0 })).toMatch(/Knob target.*next|knob/i);
+    expect(shortAction({ type: ActionType.SetTarget, param: 2 })).toBe('knob: AC'); expect(shortAction({ type: ActionType.SetTarget, param: 0 })).toBe('knob: next');
+  });
+  it('accepts the PC stats and YouTube widgets (6 and 7) but not 8', () => {
+    expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 6 })).toBe(true); expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 7 })).toBe(true);
+    expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 8 })).toBe(false);
   });
 });

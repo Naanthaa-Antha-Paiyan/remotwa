@@ -50,18 +50,28 @@ static const uint8_t reportMap[] = {
   0xC0,
   0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02,                 // consumer control, report id 2
   0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
+  0xC0,
+  // remotwa vendor collection (usage page 0xFF42, usage 1): the settings/command channel for the PC app and the web app (WebHID).
+  // Input report 3 = board to PC, output report 4 = PC to board, both kVendorReport bytes (fixed size, zero padded).
+  0x06, 0x42, 0xFF, 0x09, 0x01, 0xA1, 0x01,
+  0x85, 0x03, 0x09, 0x02, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x3F, 0x81, 0x02,
+  0x85, 0x04, 0x09, 0x03, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x3F, 0x91, 0x02,
   0xC0 };
+const size_t kVendorReport = 63;                       // must match the Report Count (0x3F) above
 
-static NimBLECharacteristic *kbIn = nullptr, *ccIn = nullptr;
-static volatile uint8_t subs = 0;                     // bit0 keyboard report subscribed, bit1 consumer subscribed (set by BLE task)
+static NimBLECharacteristic *kbIn = nullptr, *ccIn = nullptr, *vIn = nullptr, *vOut = nullptr;
+static volatile uint8_t subs = 0;                     // bit0 keyboard report subscribed, bit1 consumer, bit2 vendor (set by BLE task)
 inline bool ready() { return (subs & 1) != 0; }
 inline bool mediaReady() { return (subs & 2) != 0; }
+static volatile bool linkUp = false;                  // a central is connected (set by the server callbacks)
+// The PC channel is used whenever a link is up: a bonded host can keep its notification setting from an earlier connection without telling us again.
+inline bool vendorReady() { return (subs & 4) != 0 || linkUp; }
 
 class SubCb : public NimBLECharacteristicCallbacks {
   void onSubscribe(NimBLECharacteristic* c, NimBLEConnInfo&, uint16_t v) override {
-    uint8_t bit = (c == kbIn) ? 1 : 2;
+    uint8_t bit = (c == kbIn) ? 1 : (c == ccIn) ? 2 : 4;
     if (v) subs |= bit; else subs &= ~bit;
-    Serial.printf("HID: %s report %s (value %u)\n", bit == 1 ? "keyboard" : "media", v ? "subscribed" : "unsubscribed", v);
+    Serial.printf("HID: %s report %s (value %u)\n", bit == 1 ? "keyboard" : bit == 2 ? "media" : "vendor", v ? "subscribed" : "unsubscribed", v);
   }
 };
 
@@ -92,10 +102,13 @@ inline void clear() { qh = qt = 0; }
 inline void begin(NimBLEServer* srv) {
   NimBLEHIDDevice* hid = new NimBLEHIDDevice(srv);
   hid->setManufacturer("remotwa");
+  hid->getDeviceInfoService()->createCharacteristic((uint16_t)0x2A24, NIMBLE_PROPERTY::READ)->setValue("remotwa");     // model number: gives Windows/Chrome a product name
   hid->setPnp(0x02, 0x303A, 0x8001, 0x0100);
   hid->setHidInfo(0x00, 0x01);
   hid->setReportMap((uint8_t*)reportMap, sizeof reportMap);
   kbIn = hid->getInputReport(1); ccIn = hid->getInputReport(2);
   kbIn->setCallbacks(new SubCb()); ccIn->setCallbacks(new SubCb());
+  vIn = hid->getInputReport(3); vOut = hid->getOutputReport(4);
+  vIn->setCallbacks(new SubCb());
 }
 }  // namespace Hid

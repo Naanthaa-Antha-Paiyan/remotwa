@@ -19,9 +19,9 @@
 #include "scene.h"
 #include "anim.h"
 
-const uint8_t kFwMajor = 1, kFwMinor = 0, kFwPatch = 0;// M6a: display scenes
+const uint8_t kFwMajor = 1, kFwMinor = 4, kFwPatch = 2;// M6a: display scenes
 // Version marker inside the image: the web app reads it from a firmware file before sending it (keep in step with the numbers above; the self-test checks).
-static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.0.0";
+static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.4.2";
 
 // ---- hardware map ----
 const int kRowPin[2] = {6, 7};               // 0 = TOP, 1 = BOTTOM
@@ -442,7 +442,7 @@ void handleBle() {
   else if (cmd == CMD_PREVIEW_WIDGET) {
     uint8_t id = Ble::cmdArg[0];
     if (Ble::cmdArgLen < 1 || id < 1 || id > Widgets::kNumWidgets || !haveOled) sendAck(cmd, 4);
-    else { cycleIdx = 0; ovStart(id, 20); sendAck(cmd, 0); }
+    else { lastInputAt = millis(); if (asleep) setAsleep(false); cycleIdx = 0; ovStart(id, 20); sendAck(cmd, 0); }   // the screen wakes for a preview
   }
   else if (cmd == CMD_CAPTURE) { captureNext = 0; sendAck(cmd, haveOled ? 0 : 3); }
   else if (cmd == CMD_SAVE) { bool ok = saveConfig(); Serial.printf("config saved: %d\n", ok); sendAck(cmd, ok ? 0 : 1); }
@@ -515,10 +515,25 @@ void selfTest() {
     Config wc = d; wc.widget[0] = 3; wc.widget[1] = 2; wc.widget[2] = 0; wc.clock24 = 0; wc.clockSeconds = 1; wc.prayer[0] = 5 * 60 + 12; wc.prayer[2] = 15 * 60 + 40; wc.prayer[4] = 1439;
     wc.keys[0].press = {A_SHOW_WIDGET, (int16_t)((10 << 8) | 3)}; wc.keys[1].press = {A_CYCLE_WIDGETS, 15}; wc.keys[2].press = {A_COUNTDOWN, 25}; wc.keys[2].hold = {A_COUNTDOWN, 0};
     n = encodeConfig(wc, b); check("widget config round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(wc, o) && o.prayer[2] == 940 && o.widget[1] == 2);
-    Config wb = wc; wb.widget[0] = 6; n = encodeConfig(wb, b); check("widget id 6 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
+    Config wb = wc; wb.widget[0] = 8; n = encodeConfig(wb, b); check("widget id 8 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.prayer[1] = 1440; n = encodeConfig(wb, b); check("prayer 24:00 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, (int16_t)((61 << 8) | 1)}; n = encodeConfig(wb, b); check("show widget 61 s -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, 0}; n = encodeConfig(wb, b); check("show widget id 0 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
+    wb = wc; wb.widget[0] = 6; wb.widget[1] = 7; n = encodeConfig(wb, b); check("PC stats and YouTube widget slots -> valid", decodeConfig(b, n, &o) == CODEC_OK && o.widget[0] == 6 && o.widget[1] == 7);
+    wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, (int16_t)((10 << 8) | 7)}; n = encodeConfig(wb, b); check("show YouTube widget -> valid", decodeConfig(b, n, &o) == CODEC_OK);
+    wb = wc; wb.keys[0].press = {A_SET_TARGET, 3}; n = encodeConfig(wb, b); check("switch target light -> valid, round trips", decodeConfig(b, n, &o) == CODEC_OK && o.keys[0].press.type == A_SET_TARGET && o.keys[0].press.param == 3);
+    wb = wc; wb.keys[0].press = {A_SET_TARGET, 4}; n = encodeConfig(wb, b); check("switch target 4 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
+    { Target keep = active; active = T_NONE; execute({A_SET_TARGET, 0}, true); bool a1 = active == T_FAN; execute({A_SET_TARGET, 0}, true); bool a2 = active == T_AC; execute({A_SET_TARGET, 0}, true); bool a3 = active == T_LIGHT;
+      execute({A_SET_TARGET, 0}, true); bool a4 = active == T_FAN; execute({A_SET_TARGET, 2}, false); bool a5 = active == T_AC; active = keep;
+      check("switch target: next cycles fan > AC > light > fan, a number picks one", a1 && a2 && a3 && a4 && a5); }
+    { using namespace Widgets::Data; uint8_t pcf[5] = {1, 12, 55, 80, 255}; bool ok1 = apply(pcf, 5, 1000) && pc.have && pc.cpu == 12 && pc.ram == 55 && pc.disk == 80 && pc.gpu == 255 && pc.at == 1000;
+      uint8_t ytf[20] = {2, 4, 0x40, 0x42, 0x0F, 0, 0xE8, 0x03, 0, 0, 0x0A, 0, 0, 0, 5, 'H', 'e', 'l', 'l', 'o'}; bool ok2 = apply(ytf, 20, 2000) && yt.have && yt.subs == 1000000UL && yt.views == 1000 && yt.likes == 10 && strcmp(yt.title, "Hello") == 0 && (yt.flags & 4);
+      bool ok3 = !apply(pcf, 3, 0) && !apply(ytf, 10, 0) && !apply(ytf, 0, 0); uint8_t bad[2] = {9, 0}; ok3 = ok3 && !apply(bad, 2, 0);
+      char f1[16], f2[16], f3[16], f4[16], f5[16]; fmtCount(999, f1, 16); fmtCount(12345, f2, 16); fmtCount(456789, f3, 16); fmtCount(1234567, f4, 16); fmtCount(250000000UL, f5, 16);
+      check("PC data frames are parsed and bad ones rejected", ok1 && ok2 && ok3);
+      char s1[16], s2[16], s3[16]; fmtSubs(12345, s1, 16); fmtSubs(999999, s2, 16); fmtSubs(1000000, s3, 16);
+      check("subscribers: whole number up to 999999, then short (1.0M)", !strcmp(s1, "12345") && !strcmp(s2, "999999") && !strcmp(s3, "1.0M"));
+      check("compact counts: 999, 12.3K, 456K, 1.2M, 250M", !strcmp(f1, "999") && !strcmp(f2, "12.3K") && !strcmp(f3, "456K") && !strcmp(f4, "1.2M") && !strcmp(f5, "250M")); }
     wb = wc; wb.keys[2].press = {A_COUNTDOWN, 181}; n = encodeConfig(wb, b); check("countdown 181 min -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[1].press = {A_FAN_TOGGLE, 2}; n = encodeConfig(wb, b); check("fan toggle speed 2 -> valid, round trips", decodeConfig(b, n, &o) == CODEC_OK && o.keys[1].press.type == A_FAN_TOGGLE && o.keys[1].press.param == 2);
     wb = wc; wb.keys[1].press = {A_FAN_TOGGLE, 0}; n = encodeConfig(wb, b); check("fan toggle speed 0 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
@@ -728,7 +743,8 @@ void loop() {
   captureTick();
   pushState(false);
   engineTick();
-  Hid::pump();
+  Hid::pump(); Ble::pumpVendor();
+  { static uint8_t dbuf[64]; size_t dn = Ble::takeData(dbuf); if (dn) Widgets::Data::apply(dbuf, dn, millis()); }
   if (millis() - lastBat > 500) { lastBat = millis(); float v = readBatteryVolts(); gVolts = gVolts * 0.7f + v * 0.3f; gPct = percentFromVolts(gVolts); }
   static bool pairWas = false; bool pairNow = Ble::pairActive();
   if (pairNow && !pairWas) { if (asleep) setAsleep(false); lastInputAt = millis(); }       // a pairing code must be visible

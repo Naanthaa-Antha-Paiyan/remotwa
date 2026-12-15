@@ -234,9 +234,9 @@ describe('format 6: widgets', () => {
   });
   it('rejects bad widget ids, clock options, prayer times and action parameters', () => {
     const bad = (f: (c: ReturnType<typeof base>) => void, re: RegExp) => { const c = base(); f(c); expect(validateConfig(c)).toMatch(re); };
-    bad((c) => { c.widgets[0] = 6; }, /widget slots/); bad((c) => { c.widgets = [1, 2]; }, /widget slots/);
+    bad((c) => { c.widgets[0] = 8; }, /widget slots/); bad((c) => { c.widgets = [1, 2]; }, /widget slots/);
     bad((c) => { c.clock24 = 2; }, /clock options/); bad((c) => { c.prayers[1] = 1440; }, /prayer times/); bad((c) => { c.prayers[0] = -1; }, /prayer times/);
-    for (const a of [{ type: ActionType.ShowWidget, param: 0 }, { type: ActionType.ShowWidget, param: (61 << 8) | 1 }, { type: ActionType.ShowWidget, param: 6 }, { type: ActionType.CycleWidgets, param: 61 }, { type: ActionType.Countdown, param: 181 }, { type: ActionType.Countdown, param: -1 }]) {
+    for (const a of [{ type: ActionType.ShowWidget, param: 0 }, { type: ActionType.ShowWidget, param: (61 << 8) | 1 }, { type: ActionType.ShowWidget, param: 8 }, { type: ActionType.CycleWidgets, param: 61 }, { type: ActionType.Countdown, param: 181 }, { type: ActionType.Countdown, param: -1 }]) {
       const c = base(); c.keys[0].press = a; expect(validateConfig(c)).not.toBeNull();
     }
   });

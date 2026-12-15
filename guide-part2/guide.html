@@ -64,7 +64,7 @@ svg { max-width:100%; }
 <div class="page">
 <h2>1. What you are building</h2>
 <div class="flow">
-  <div class="b">8 keys + red key<br>+ knob</div><div class="a">&rarr;</div>
+  <div class="b">8 keys + hero key<br>+ knob</div><div class="a">&rarr;</div>
   <div class="b">ESP32-S3<br>SuperMini</div><div class="a">&rarr;</div>
   <div class="b">Transistor<br>+ IR LED</div><div class="a">&rarr;</div>
   <div class="b">Fan / AC / Light</div>
@@ -99,7 +99,7 @@ svg { max-width:100%; }
 <table>
 <tr><th>Part</th><th>Qty</th><th>Notes</th></tr>
 <tr><td><b>ESP32-S3 SuperMini</b></td><td>1</td><td>The same board as Part 1. Solder the pin strips (or wires) properly this time.</td></tr>
-<tr><td>Mechanical keyboard switches + keycaps</td><td>9</td><td>8 white keys + 1 big red key.</td></tr>
+<tr><td>Mechanical keyboard switches + keycaps</td><td>9</td><td>8 white keys + 1 big black key (the hero key).</td></tr>
 <tr><td><b>1N4148</b> diodes</td><td>8</td><td>One per white key (this is what lets 8 keys share 6 pins).</td></tr>
 <tr><td><b>KY-040</b> rotary encoder (knob)</td><td>1</td><td>With a push switch.</td></tr>
 <tr><td><b>SSD1306</b> OLED, 128&times;64, I2C (4 pins)</td><td>1</td><td>0.96&Prime;. I2C address 0x3C.</td></tr>
@@ -126,7 +126,7 @@ svg { max-width:100%; }
 <tr><td>Matrix row TOP (diode cathode side)</td><td><b>GPIO 6</b></td><td>Top row of 4 keys</td></tr>
 <tr><td>Matrix row BOTTOM</td><td><b>GPIO 7</b></td><td>Bottom row of 4 keys</td></tr>
 <tr><td>Matrix columns, left to right</td><td><b>GPIO 1, 2, 8, 9</b></td><td>Key leg that is not on a diode</td></tr>
-<tr><td>Big red key</td><td><b>GPIO 13</b></td><td>Other leg to GND</td></tr>
+<tr><td>Hero key (the big key)</td><td><b>GPIO 13</b></td><td>Other leg to GND</td></tr>
 <tr><td>Knob CLK / DT / SW</td><td><b>GPIO 10 / 11 / 12</b></td><td>Knob + to <b>3V3</b>, GND to GND</td></tr>
 <tr><td>IR LED driver</td><td><b>GPIO 5</b></td><td>GPIO 5 &rarr; 2.2 k&Omega; &rarr; 2N2222A base</td></tr>
 <tr><td>OLED SDA / SCL</td><td><b>GPIO 43 / 44</b></td><td>VCC to 3V3, GND to GND</td></tr>
@@ -158,7 +158,7 @@ svg { max-width:100%; }
 <p>Run one wire from the board's <b>3V3</b> pin to a small 3V3 bar, and one from <b>GND</b> to a GND bar, then connect to the bars:</p>
 <table>
 <tr><th>3V3 bar</th><th>GND bar</th></tr>
-<tr><td>OLED VCC, knob +, the IR LED resistor(s)</td><td>OLED GND, knob GND, red key, transistor emitter, battery gauge divider, TP4056 OUT&minus;</td></tr>
+<tr><td>OLED VCC, knob +, the IR LED resistor(s)</td><td>OLED GND, knob GND, hero key, transistor emitter, battery gauge divider, TP4056 OUT&minus;</td></tr>
 </table>
 
 <h3>IR LED (same circuit as Part 1)</h3>

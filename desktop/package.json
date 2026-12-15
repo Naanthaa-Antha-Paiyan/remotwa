@@ -1,0 +1,61 @@
+{
+  "name": "remotwa-desktop",
+  "version": "1.1.0",
+  "private": true,
+  "description": "remotwa Windows tray app: hosts the settings UI and keeps the remote's clock right",
+  "main": "main.js",
+  "scripts": {
+    "build:web": "cd ../web && npm run build",
+    "start": "electron .",
+    "icons": "electron ../assets/make-icons",
+    "dist": "npm run build:web && electron-builder --win nsis",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "electron": "^41.7.1",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "remotwa",
+  "build": {
+    "appId": "com.remotwa.desktop",
+    "productName": "remotwa",
+    "executableName": "remotwa",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "icon.ico",
+      "tray/**",
+      "lib/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../web/dist",
+        "to": "web-dist"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "remotwa-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "remotwa"
+    }
+  }
+}

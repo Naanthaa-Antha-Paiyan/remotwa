@@ -61,10 +61,11 @@ inline bool actionValid(const Action& a) {
     case A_KEY_COMBO: { int key = a.param & 0xFF, mod = (a.param >> 8) & 0xFF; return key >= 0x04 && key <= 0x73 && mod <= 0x0F; }
     case A_MEDIA:     return a.param >= 1 && a.param <= 7;
     case A_OPEN_APP: case A_TYPE_TEXT: case A_TYPE_SECRET: return a.param >= 0 && a.param < kNumTexts;
-    case A_SHOW_WIDGET: { int id = a.param & 0xFF, sec = (a.param >> 8) & 0xFF; return a.param >= 0 && id >= 1 && id <= 5 && sec <= 60; }
+    case A_SHOW_WIDGET: { int id = a.param & 0xFF, sec = (a.param >> 8) & 0xFF; return a.param >= 0 && id >= 1 && id <= 7 && sec <= 60; }
     case A_CYCLE_WIDGETS: return a.param >= 0 && a.param <= 60;
     case A_COUNTDOWN: return a.param >= 0 && a.param <= 180;
     case A_FAN_TOGGLE: return a.param >= 1 && a.param <= 5;
+    case A_SET_TARGET: return a.param >= 0 && a.param <= 3;
     case A_PLAY_ANIMATION: return a.param >= 0 && a.param <= 60;
     case A_SHOW_MESSAGE: { int slot = a.param & 0xFF, sec = (a.param >> 8) & 0xFF; return slot < kNumTexts && sec >= 1 && sec <= 30; }
     default: return false;
@@ -78,7 +79,7 @@ inline CodecError validateConfig(const Config& c) {
   if (c.acDefaultTemp < c.acMinTemp || c.acDefaultTemp > c.acMaxTemp) return CODEC_INVALID;
   if (c.sleepSec > 3600) return CODEC_INVALID;
   if (c.rotate180 > 1) return CODEC_INVALID;
-  for (int i = 0; i < 3; i++) if (c.widget[i] > 5) return CODEC_INVALID;
+  for (int i = 0; i < 3; i++) if (c.widget[i] > 7) return CODEC_INVALID;
   if (c.clock24 > 1 || c.clockSeconds > 1) return CODEC_INVALID;
   for (int i = 0; i < 5; i++) if (c.prayer[i] != 0xFFFF && c.prayer[i] > 1439) return CODEC_INVALID;
   if (c.knobMode > 4 || !actionValid(c.knobCw) || !actionValid(c.knobCcw) || !actionValid(c.knobPush)) return CODEC_INVALID;

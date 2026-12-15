@@ -7,11 +7,11 @@
 #include <sys/time.h>
 
 namespace Widgets {
-enum Id : uint8_t { W_NONE = 0, W_CLOCK = 1, W_TIMER = 2, W_PRAYER = 3, W_CONNECTION = 4, W_SYSTEM = 5 };
-const int kNumWidgets = 5, kNumPrayers = 5;
+enum Id : uint8_t { W_NONE = 0, W_CLOCK = 1, W_TIMER = 2, W_PRAYER = 3, W_CONNECTION = 4, W_SYSTEM = 5, W_PCSTATS = 6, W_YOUTUBE = 7 };
+const int kNumWidgets = 7, kNumPrayers = 5;
 const uint16_t kPrayerOff = 0xFFFF;                         // "this prayer is not shown"
 const char* const kPrayerNames[kNumPrayers] = {"Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"};
-const char* const kWidgetNames[kNumWidgets + 1] = {"", "Clock", "Timer", "Prayer", "Connection", "System"};
+const char* const kWidgetNames[kNumWidgets + 1] = {"", "Clock", "Timer", "Prayer", "Connection", "System", "PC stats", "YouTube"};
 
 inline uint64_t nowMs() { return (uint64_t)esp_timer_get_time() / 1000ULL; }
 
@@ -104,6 +104,40 @@ inline bool justFinished() {
 }
 }  // namespace Timer
 
+// ---- numbers the PC sends (tray app, vendor HID channel 6): PC stats and YouTube ----
+// Frame payload: [type][data]. Type 1 = PC stats [cpu%][ram%][disk%][gpu%] (255 = not available). Type 2 = YouTube [flags][subs u32][views u32][likes u32][title len][title]
+// (flags bit 0 = subscriber count hidden, bit 1 = no video yet, bit 2 = likes hidden). Values live in RAM only: after a restart the widgets wait for the PC again.
+namespace Data {
+struct Pc { bool have; uint8_t cpu, ram, disk, gpu; uint32_t at; };
+struct Yt { bool have; uint8_t flags; uint32_t subs, views, likes; char title[33]; uint32_t at; };
+static Pc pc = {}; static Yt yt = {};
+const uint32_t kPcFreshMs = 15000UL, kYtOldMs = 3600000UL;
+inline uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+/** Returns true when the frame was understood and stored. `at` is millis() now. */
+inline bool apply(const uint8_t* p, size_t n, uint32_t at) {
+  if (n < 1) return false;
+  if (p[0] == 1) { if (n < 5) return false; pc.cpu = p[1]; pc.ram = p[2]; pc.disk = p[3]; pc.gpu = p[4]; pc.have = true; pc.at = at; return true; }
+  if (p[0] == 2) {
+    if (n < 15) return false;
+    yt.flags = p[1]; yt.subs = le32(p + 2); yt.views = le32(p + 6); yt.likes = le32(p + 10);
+    size_t tl = p[14]; if (tl > n - 15) tl = n - 15; if (tl > 32) tl = 32;
+    for (size_t i = 0; i < tl; i++) yt.title[i] = (p[15 + i] >= 0x20 && p[15 + i] < 0x7f) ? (char)p[15 + i] : '?';
+    yt.title[tl] = 0; yt.have = true; yt.at = at; return true;
+  }
+  return false;
+}
+// 999, 12.3K, 456K, 1.2M ... (what fits next to a label on a 128 pixel wide screen)
+inline void fmtCount(uint32_t n, char* out, size_t sz) {
+  if (n < 1000) snprintf(out, sz, "%lu", (unsigned long)n);
+  else if (n < 100000UL) snprintf(out, sz, "%lu.%luK", (unsigned long)(n / 1000), (unsigned long)((n % 1000) / 100));
+  else if (n < 1000000UL) snprintf(out, sz, "%luK", (unsigned long)(n / 1000));
+  else if (n < 100000000UL) snprintf(out, sz, "%lu.%luM", (unsigned long)(n / 1000000UL), (unsigned long)((n % 1000000UL) / 100000UL));
+  else snprintf(out, sz, "%luM", (unsigned long)(n / 1000000UL));
+}
+// Subscribers: the whole number up to 999999, then the short form (1.2M, 25M ...)
+inline void fmtSubs(uint32_t n, char* out, size_t sz) { if (n <= 999999UL) snprintf(out, sz, "%lu", (unsigned long)n); else fmtCount(n, out, sz); }
+}  // namespace Data
+
 // ---- drawing ----
 struct Ctx {
   bool clock24, clockSeconds; const uint16_t* prayer;
@@ -178,10 +212,48 @@ inline void drawSystem(U8G2& d, const Ctx& c) {
   snprintf(line, sizeof line, "up %lus", (unsigned long)c.uptimeS); d.drawStr(0, 62, line);
 }
 
+inline void drawPcStats(U8G2& d, const Ctx&) {
+  title(d, "PC STATS"); uint32_t age = millis() - Data::pc.at;
+  if (!Data::pc.have || age > Data::kPcFreshMs) {
+    d.setFont(u8g2_font_7x13B_tf); centered(d, 34, Data::pc.have ? "PC not sending" : "Waiting for PC"); d.setFont(u8g2_font_6x10_tf); centered(d, 50, "Keep the remotwa app"); centered(d, 61, "running on the PC"); return;
+  }
+  const char* names[4] = {"CPU", "RAM", "DISK", "GPU"}; uint8_t v[4] = {Data::pc.cpu, Data::pc.ram, Data::pc.disk, Data::pc.gpu};
+  int rows = 0; int idx[4]; for (int i = 0; i < 4; i++) if (v[i] <= 100) idx[rows++] = i;
+  if (rows == 0) { d.setFont(u8g2_font_6x10_tf); centered(d, 36, "No numbers yet"); return; }
+  int h = 50 / rows;
+  for (int r = 0; r < rows; r++) {
+    int i = idx[r], y = 14 + r * h; char pct[8]; snprintf(pct, sizeof pct, "%u%%", v[i]);
+    d.setFont(u8g2_font_6x10_tf); d.drawStr(0, y + h - 5, names[i]); d.drawStr(128 - d.getStrWidth(pct), y + h - 5, pct);
+    d.drawFrame(32, y + 1, 66, h - 4); int w = (int)((uint32_t)62 * v[i] / 100); if (w > 0) d.drawBox(34, y + 3, w, h - 8);
+  }
+}
+
+inline void drawYoutube(U8G2& d, const Ctx&) {
+  title(d, "YOUTUBE");
+  if (!Data::yt.have) {
+    d.setFont(u8g2_font_7x13B_tf); centered(d, 34, "Waiting for PC"); d.setFont(u8g2_font_6x10_tf); centered(d, 50, "Set the channel in the"); centered(d, 61, "remotwa app on the PC"); return;
+  }
+  const Data::Yt& y = Data::yt; char a[16], b[16], line[32];
+  if (millis() - y.at > Data::kYtOldMs) { d.setFont(u8g2_font_6x10_tf); d.drawStr(128 - d.getStrWidth("(old)"), 9, "(old)"); }
+  if (y.flags & 1) snprintf(a, sizeof a, "hidden"); else Data::fmtSubs(y.subs, a, sizeof a);
+  d.setFont(u8g2_font_logisoso20_tf); centered(d, 34, a);
+  d.setFont(u8g2_font_6x10_tf); centered(d, 44, "subscribers");
+  if (y.flags & 2) { centered(d, 56, "no video yet"); return; }
+  Data::fmtCount(y.views, a, sizeof a); if (y.flags & 4) snprintf(b, sizeof b, "-"); else Data::fmtCount(y.likes, b, sizeof b);
+  // views (eye) and likes (thumbs up) as icons, so both numbers fit on the 128 pixel line (text labels did not and got cut off at the start)
+  int wa = d.getStrWidth(a), wb = d.getStrWidth(b), g1 = 13 + 4 + wa, g2 = 11 + 4 + wb, x = (128 - (g1 + 14 + g2)) / 2; if (x < 0) x = 0;
+  d.drawEllipse(x + 6, 50, 6, 3); d.drawDisc(x + 6, 50, 2); d.drawStr(x + 17, 55, a);        // eye
+  int lx = x + g1 + 14;
+  d.drawBox(lx + 4, 45, 3, 4); d.drawBox(lx + 4, 49, 7, 6); d.drawBox(lx, 49, 3, 6); d.drawStr(lx + 15, 55, b);   // thumb, hand, cuff
+  (void)line;
+  if (y.title[0]) { char t[22]; snprintf(t, sizeof t, "%.21s", y.title); centered(d, 63, t); }
+}
+
 inline void draw(U8G2& d, uint8_t id, const Ctx& c) {
   d.setDrawColor(1);
   switch (id) { case W_CLOCK: drawClock(d, c); break; case W_TIMER: drawTimer(d, c); break; case W_PRAYER: drawPrayer(d, c); break;
-                case W_CONNECTION: drawConnection(d, c); break; case W_SYSTEM: drawSystem(d, c); break; default: break; }
+                case W_CONNECTION: drawConnection(d, c); break; case W_SYSTEM: drawSystem(d, c); break;
+                case W_PCSTATS: drawPcStats(d, c); break; case W_YOUTUBE: drawYoutube(d, c); break; default: break; }
   d.setDrawColor(1);
 }
 }  // namespace Widgets

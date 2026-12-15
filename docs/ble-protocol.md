@@ -1,17 +1,10 @@
 # BLE protocol (M2)
 
-Device name `remotwa`. One custom GATT service, no pairing/bonding in M2 (anyone in range can connect and edit the config;
-add pairing before leaving it in a shared space). Firmware: `firmware/desk_controller` (NimBLE-Arduino 2.6.0).
-
-| Characteristic | UUID | Properties | Purpose |
-|---|---|---|---|
-| Service | `5d1a0001-7c3b-4e1f-9a2d-3b6f8c4e1a10` | | advertised, use as the Web Bluetooth filter |
-| `config` | `5d1a0002-...` | read, write | whole config (read), chunked write |
-| `command` | `5d1a0003-...` | write | 1-byte opcode |
-| `events` | `5d1a0004-...` | notify | live key/knob/IR events and results |
-| `state` | `5d1a0005-...` | read, notify | assumed appliance state + battery |
-
-(`...` = `-7c3b-4e1f-9a2d-3b6f8c4e1a10`.) The firmware requests MTU 247; clients must still chunk writes (below).
+Device name `remotwa`. **Since firmware 1.3.0 the only settings link is the vendor HID channel** (see the last section); the custom GATT service
+(`5d1a0001-7c3b-...`: config, command, events, state, display and animation characteristics) was removed, and so was Web Bluetooth in the web app.
+The config, display and animation formats below are unchanged and now travel inside the HID frames. Firmware: `firmware/desk_controller` (NimBLE-Arduino 2.6.0).
+The old characteristic descriptions further down are kept as the byte-level reference for the payloads (the channel numbers replace the characteristics).
+The firmware still requests MTU 247.
 
 ## Config blob (read from `config`, 134 bytes, little-endian)
 | Offset | Size | Field |
@@ -31,7 +24,7 @@ Action = { type u8, param i16 }.
 Types: 0 none, 1 fan power, 2 fan speed (param 1-5), 3 fan boost, 4 fan off if on, 5 AC toggle, 6 AC on (param 0 auto fan / 1 low fan),
 7 AC off, 8 AC swing pulse, 9 light power, 10 light colour temp, 11 macro (param 0-3).
 Knob turn: 0 none, 1 fan speed, 2 AC temp, 3 light brightness.
-Key ids: 0-3 top row left to right, 4-7 bottom row left to right, 8 big red key.
+Key ids: 0-3 top row left to right, 4-7 bottom row left to right, 8 the big hero key.
 A key with a hold action fires its press action on RELEASE (if it was not held) and the hold action once at holdMs.
 
 ## Writing a config (chunked)
@@ -67,7 +60,7 @@ Appliance fields are the firmware's ASSUMED state (IR is one-way). Notified on c
 Eight text slots instead of four: 334 bytes. Formats 1 (134 bytes) and 2 (234 bytes) are still read (missing slots are empty) and only format 3 is written. `OPEN_APP` / `TYPE_TEXT` params are slot 0-7; the web editor hides the slots and assigns a separate one to every text action.
 
 ## Advertising layout
-Main packet (31 bytes): flags, keyboard appearance, the remotwa 128-bit service id (Chrome's chooser filters on it, so it must stay in this packet) and the short name "Desk". Scan response: complete name "remotwa" and the HID service 0x1812.
+Main packet (31 bytes): flags, the remotwa 128-bit service id (Chrome's chooser filters on it, so it must stay in this packet) and the name (cut to 8 characters if longer). Scan response: keyboard appearance, complete name and the HID service 0x1812.
 
 ## M6a additions (firmware 0.4.0): display scenes
 - **Config format 4** (336 bytes): format 3 plus `[contrast u8][rotate180 u8]` before the CRC (defaults 207 and 0). Formats 1-3 are still read. New action type 16 `SHOW_MESSAGE` (param = `(seconds<<8)|text slot`, seconds 1-30).
@@ -111,3 +104,10 @@ Uses the **animation characteristic (0007) as the data channel**, so no new GATT
 Chunks are written to characteristic 0007 as `[seq u16 LE][data <= 244 bytes]` (same framing and flow control as the animation upload). Ack status: 0 ok, 1 CRC mismatch, 2 sequence error, 3 image too big (> 0x140000 bytes) , 4 image rejected / bad arguments, 5 flash write failed, 0xFF unknown command (firmware older than 0.8.0). If no chunk arrives for 20 s the board cancels the update by itself.
 
 The running image is never modified: the new image goes to the other OTA slot and the boot partition only switches after validation. There is no automatic roll-back if a validated image later crashes at start-up; in that case flash by USB. The image file is `desk_controller.ino.bin` (an app image, not the "merged" file). It contains the text `REMOTWA-FW:x.y.z`, which the web app reads to show the version and to refuse other files.
+
+
+## Vendor HID channel (firmware 1.1.0 and 1.2.0) - the settings link used by the web app and the tray app
+Usage page `0xFF42`, usage 1, inside the keyboard's HID service. Input report 3 (board to PC) and output report 4 (PC to board), 63 bytes each, zero padded. Details and plan: [webhid-plan.md](webhid-plan.md).
+- **PC to board:** `[channel][length][payload]`. Channel 1 config chunk `[idx][total][data]`, 2 command `[op][args]`, 3 display chunk (same framing as config), 4 upload chunk `[seq u16 LE][data]` (animation and firmware update, up to 59 data bytes), 5 read request `[what]` (1 config, 2 scene, 3 animation info, 4 state), 6 data for the widgets `[type][data]` (firmware 1.4.0, no answer): type 1 PC stats `[cpu%][ram%][disk%][gpu%]` (255 = not available), type 2 YouTube `[flags][subs u32 LE][views u32 LE][likes u32 LE][title length][title, up to 32 ASCII]` (flags: 1 subscribers hidden, 2 no video yet, 4 likes hidden).
+- **Board to PC:** `[type][length][payload]`. Type 1 event (the same bytes as the events characteristic), 2 event fragment `[idx][total][bytes]` (events longer than 61 bytes, such as screen capture, are split and joined by the PC), 3 state (12 bytes, sent on change and at least every 5 s, battery millivolts excluded from the change test), 4 read reply `[what][idx][total][data up to 57 bytes]`.
+- Pairing: the bonded, encrypted keyboard link (passkey on the OLED). The old GATT service was removed in 1.3.0.

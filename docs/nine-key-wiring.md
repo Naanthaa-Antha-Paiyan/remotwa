@@ -6,7 +6,7 @@ The old direct-wiring table (one GPIO per key) is obsolete. The measured, curren
 |---|---|
 | Matrix rows (TOP = GPIO 6, BOTTOM = GPIO 7) | 6, 7 |
 | Matrix columns, left to right | 1, 2, 8, 9 |
-| Big red key | 13 (other leg to GND) |
+| Hero key (the big key) | 13 (other leg to GND) |
 | Knob CLK / DT / SW | 10 / 11 / 12; `+` to 3V3, GND to GND |
 | IR LED driver (GPIO -> 2.2k -> 2N2222A base) | 5 |
 | OLED SSD1306 128x64 I2C: SDA / SCL | 43 / 44 |

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>remotwa WebHID test</title>
+<style>
+ body{font:14px system-ui,sans-serif;background:#111;color:#ddd;margin:20px;max-width:820px}
+ button{margin:4px 6px 4px 0;padding:6px 12px} pre{background:#1b1b1b;padding:10px;height:340px;overflow:auto;white-space:pre-wrap}
+ .ok{color:#7ddc7d}.bad{color:#ff8a8a}.dim{color:#888}
+</style></head><body>
+<h2>remotwa WebHID test (phase A)</h2>
+<p>Opens the board's vendor HID collection (usage page 0xFF42), shows every report the board sends, and can send the version and clock commands.
+Pair the board in Windows Settings first. Chrome or Edge only.</p>
+<button id="connect">Connect (pick device)</button>
+<button id="ver" disabled>Version</button>
+<button id="time" disabled>Set clock</button>
+<button id="spam" disabled>Send 20 version requests</button>
+<pre id="log"></pre>
+<script>
+const USAGE_PAGE = 0xFF42, REPORT_IN = 3, REPORT_OUT = 4, SIZE = 63;
+const log = (m, c = '') => { const l = document.getElementById('log'); l.insertAdjacentHTML('beforeend', `<span class="${c}">${new Date().toLocaleTimeString()}  ${m}</span>\n`); l.scrollTop = l.scrollHeight; };
+const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join(' ');
+let dev = null, got = 0;
+function enable(on) { for (const id of ['ver', 'time', 'spam']) document.getElementById(id).disabled = !on; }
+async function send(op, args = []) {
+  const payload = [op, ...args], f = new Uint8Array(SIZE); f[0] = 2; f[1] = payload.length; f.set(payload, 2);
+  await dev.sendReport(REPORT_OUT, f);
+}
+function onReport(e) {
+  if (e.reportId !== REPORT_IN) return;
+  const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength), type = d[0], len = d[1], p = d.slice(2, 2 + len);
+  got++;
+  if (type === 1 && p[0] === 0x11) log(`event: command ack, op ${p[1]}, status ${p[2]}${p.length > 3 ? ', fw ' + p[3] + '.' + p[4] + '.' + p[5] : ''}`, p[2] === 0 ? 'ok' : 'bad');
+  else if (type === 1) log(`event ${hex(p)}`);
+  else if (type === 3) log(`state ${hex(p)}`, 'dim');
+  else log(`report size ${d.length}: ${hex(d.slice(0, 16))} ...`);
+}
+async function open(d) {
+  if (!d.opened) await d.open();
+  dev = d; d.addEventListener('inputreport', onReport); enable(true);
+  const c = d.collections.find((c) => c.usagePage === USAGE_PAGE);
+  log(`opened "${d.productName}", vendor 0x${d.vendorId.toString(16)} product 0x${d.productId.toString(16)}; collection: ${c ? 'found' : 'NOT FOUND'}`, c ? 'ok' : 'bad');
+  if (c) log(`output report sizes: ${c.outputReports.map((r) => r.reportId + ':' + r.items.reduce((a, i) => a + i.reportSize * i.reportCount / 8, 0) + ' bytes')}, input: ${c.inputReports.map((r) => r.reportId + ':' + r.items.reduce((a, i) => a + i.reportSize * i.reportCount / 8, 0) + ' bytes')}`);
+}
+document.getElementById('connect').onclick = async () => {
+  try {
+    const [d] = await navigator.hid.requestDevice({ filters: [{ usagePage: USAGE_PAGE, usage: 1 }] });
+    if (d) await open(d); else log('no device chosen', 'bad');
+  } catch (e) { log('connect failed: ' + e.message, 'bad'); }
+};
+document.getElementById('ver').onclick = () => send(4).then(() => log('sent version request')).catch((e) => log('send failed: ' + e.message, 'bad'));
+document.getElementById('time').onclick = () => {
+  const now = new Date(), t = Math.floor(now.getTime() / 1000) - now.getTimezoneOffset() * 60;
+  send(13, [t & 255, (t >>> 8) & 255, (t >>> 16) & 255, (t >>> 24) & 255]).then(() => log('sent clock ' + now.toString())).catch((e) => log('send failed: ' + e.message, 'bad'));
+};
+document.getElementById('spam').onclick = async () => {
+  const before = got, t0 = performance.now();
+  try { for (let i = 0; i < 20; i++) await send(4); } catch (e) { log('send failed: ' + e.message, 'bad'); return; }
+  await new Promise((r) => setTimeout(r, 2500));
+  log(`20 requests sent in ${Math.round(performance.now() - t0 - 2500)} ms, ${got - before} replies received`);
+};
+// automatic detection: a device allowed earlier opens without a click; plug/pair events are followed too
+(async () => {
+  if (!navigator.hid) { log('WebHID is not available in this browser', 'bad'); return; }
+  const known = (await navigator.hid.getDevices()).filter((d) => d.collections.some((c) => c.usagePage === USAGE_PAGE));
+  if (known.length) { log(`remembered device found (${known.length}); opening automatically`); await open(known[0]).catch((e) => log('auto open failed: ' + e.message, 'bad')); }
+  else log('no remembered device yet: press Connect once');
+  navigator.hid.addEventListener('connect', async (e) => { if (e.device.collections.some((c) => c.usagePage === USAGE_PAGE)) { log('device appeared: opening', 'ok'); await open(e.device).catch((x) => log('open failed: ' + x.message, 'bad')); } });
+  navigator.hid.addEventListener('disconnect', (e) => { if (e.device === dev) { log('device disconnected', 'bad'); enable(false); } });
+})();
+</script></body></html>

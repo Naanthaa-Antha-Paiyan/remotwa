@@ -8,6 +8,7 @@ import type { DeckEvent, DeviceState } from './protocol/messages';
 import { applyLiveEvent, emptyLive, type LiveState } from './live';
 
 export const client = new DeckClient();
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as { __remotwa?: DeckClient }).__remotwa = client;      // handle for debugging and the desktop-side checks
 const HISTORY_MAX = 100, COALESCE_MS = 700;      // quick edits of one field (typing a number) become one undo step
 let lastEditAt = 0;
 

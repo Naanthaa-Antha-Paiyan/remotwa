@@ -9,3 +9,4 @@ enclosure/extended_version/
 enclosure/**/*.stl
 enclosure/**/*.3mf
 video-brief/
+dist-installer/

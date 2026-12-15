@@ -7,7 +7,7 @@ import { useDeck } from '../store';
 import { ActionPicker } from './ActionPicker';
 import { DeviceNameCard } from './DeviceNameCard';
 
-// Layout mirrors the case: top row 1-4 + knob, bottom row 1-4 + big red key.
+// Layout mirrors the case: top row 1-4 + knob, bottom row 1-4 + the big hero key.
 const GRID: Array<number | 'knob'> = [0, 1, 2, 3, 'knob', 4, 5, 6, 7, 8];
 
 function NumberField({ label, hint, value, min, max, unit, onChange }: { label: string; hint?: string; value: number; min: number; max: number; unit?: string; onChange: (n: number) => void }) {
@@ -86,7 +86,7 @@ function useNow(ms: number | null): number {
   return now;
 }
 
-/** Arrow keys move between the keys the way they sit on the deck (5 columns: 4 keys + knob / red key). */
+/** Arrow keys move between the keys the way they sit on the deck (5 columns: 4 keys + knob / hero key). */
 function arrowMove(e: React.KeyboardEvent<HTMLDivElement>) {
   const d = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 } as Record<string, number>)[e.key]; if (!d) return;
   const all = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button.key')); const i = all.indexOf(document.activeElement as HTMLButtonElement);
@@ -118,14 +118,14 @@ export function KeysTab({ c }: { c: Config }) {
                 {live.knobTotal !== 0 && <span className="keyact" title="net clicks since connecting">net {live.knobTotal > 0 ? '+' : ''}{live.knobTotal}</span>}
               </button>
             : <button key={g} aria-pressed={sel === g} title={KEY_NAMES[g]}
-                className={`key ${g === 8 ? 'red' : ''} ${sel === g ? 'sel' : ''} ${live.down.includes(g) ? 'live' : ''} ${live.holdFired.includes(g) ? 'held' : ''}`}
+                className={`key ${g === 8 ? 'hero' : ''} ${sel === g ? 'sel' : ''} ${live.down.includes(g) ? 'live' : ''} ${live.holdFired.includes(g) ? 'held' : ''}`}
                 onClick={() => setSel(g)}>
                 <span className="keyname">{KEY_NAMES[g]}</span>
                 <span className="keyact">{shortAction(c.keys[g].press, c.texts)}</span>
                 {c.keys[g].hold.type !== 0 && <span className="keyact">hold: {shortAction(c.keys[g].hold, c.texts)}</span>}
               </button>)}
         </div>
-        <p className="keymap-legend small muted"><span>Row 1 (top): keys 1–4 and the knob</span><span>Row 2 (bottom, appliances): keys 1–4 and the red key</span></p>
+        <p className="keymap-legend small muted"><span>Row 1 (top): keys 1–4 and the knob</span><span>Row 2 (bottom, appliances): keys 1–4 and the hero key</span></p>
         <div className="livebar">
           <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Select the key I press on the device</label>
           {live.lastIr && <span>Last IR sent: <strong>{live.lastIr.label}</strong> ({Math.max(0, Math.round((now - live.lastIr.at) / 1000))} s ago)</span>}

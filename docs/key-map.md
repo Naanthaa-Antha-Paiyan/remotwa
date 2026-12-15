@@ -15,7 +15,7 @@ Status: **pending confirmation by the owner**.
 | BOTTOM row, key 2 | 7 | 2 |
 | BOTTOM row, key 3 | 7 | 8 |
 | BOTTOM row, key 4 | 7 | 9 |
-| Big red key (right end of bottom row) | GPIO 13 direct to GND | |
+| Hero key (the big key, right end of bottom row) | GPIO 13 direct to GND | |
 | Knob push | GPIO 12 direct to GND | |
 | Knob turn | CLK GPIO 10, DT GPIO 11 (see note) | |
 
@@ -30,4 +30,4 @@ Earlier tests and notes that called the GPIO 7 row "Row 1" meant the physical BO
 ## Notes / open points
 - Knob direction (owner confirmed twice): with CLK/DT on GPIO 10/11 a physical clockwise turn decoded as anticlockwise. The desk_controller firmware uses GPIO 11 as CLK, GPIO 10 as DT and `kKnobInvert = true`, so clockwise = +1 (the BLE event `04 01` and fan speed up). Verify by turning the knob and watching the web app log.
 - GPIO 4 (planned IR receiver input) reads LOW at idle; a TSOP38238 idles HIGH. Treated as not installed until confirmed.
-- Default assignment (from the owner): bottom row left to right = fan On/Off, AC On/Off, light On/Off, room macro. Top row and red key unassigned.
+- Default assignment (from the owner): bottom row left to right = fan On/Off, AC On/Off, light On/Off, room macro. Top row and the hero key unassigned.

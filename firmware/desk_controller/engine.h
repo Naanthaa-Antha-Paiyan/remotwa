@@ -132,6 +132,12 @@ void execute(Action a, bool fromKey, int depth) {
     case A_FAN_POWER:     if (fromKey) active = T_FAN; fanPower(); break;
     case A_FAN_SPEED:     if (fromKey) active = T_FAN; fanSetSpeed(a.param - 1); break;
     case A_FAN_TOGGLE:    if (fromKey) active = T_FAN; if (fanOn) fanPower(); else fanSetSpeed(a.param - 1); break;
+    case A_SET_TARGET: {                                       // explicit, so it also works from a macro or the knob override
+      Target t = a.param >= 1 && a.param <= 3 ? (Target)a.param : (active == T_NONE || active == T_LIGHT ? T_FAN : (Target)(active + 1));
+      active = t;
+      char l[24]; snprintf(l, sizeof l, cfg->knobMode == 0 ? "knob: %s" : "knob is locked", targetName(t)); note(l); Serial.printf("knob target: %s%s\n", targetName(t), cfg->knobMode == 0 ? "" : " (ignored: the knob is locked to another mode)");
+      break;
+    }
     case A_FAN_BOOST:     sendFan(kFanBoost, "fan boost"); break;
     case A_FAN_OFF_IF_ON: if (fanOn) fanPower(); break;
     case A_AC_TOGGLE:     if (fromKey) active = T_AC; if (acIsOn) acPowerOff(); else acPowerOn(kSamsungAcFanAuto); break;

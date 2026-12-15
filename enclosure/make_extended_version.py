@@ -1,5 +1,5 @@
 """Extended magnet case: 42 mm left extension (flat display block with OLED window and top IR LED under it, rocker, charger
-USB-C, side IR LED), 6 mm deeper body (battery room).
+USB-C, side IR LED), 6 mm deeper body (battery room). Both USB-C openings are 13 x 8 mm with the same 45 degree outer chamfer.
 
 Original design: "Macro Keyboard (9keys + 1knob)" by Newtle Kim (MakerWorld). Personal-use modification.
 All numbers are millimetres in the original files' coordinate system (x to the right, y to the back, z up).
@@ -64,13 +64,17 @@ TOP_LED = (OLED_CX - OPEN[0] / 2.0 + LED_HOLE_D / 2.0, 4.5)      # y: leaves a 1
 # ---------------- rocker KCD11 (panel cut-out 19 x 13) ----------------
 # Measured on the real switch: body 12.26 x 8.22 mm (without the snap clips), lip 15.48 x 10.78 mm, 16.44 mm from lip to the end of the terminals.
 ROCK_BODY = (12.26, 8.22)
-ROCK_W, ROCK_H = ROCK_BODY[0] + 0.2, ROCK_BODY[1] + 0.2     # hole = body + 0.2 mm; the lip (bigger than the hole) sits on the outer wall face
+ROCK_W, ROCK_H = 13.8, 9.2               # panel cut-out (body is 12.26 x 8.22, so about 0.8 mm of play); the lip (15.48 x 10.78) sits on the outer wall face
 ROCK_Z = -15.0                           # low in the wall so the rocker body stays clear of the OLED header pins / wires behind the display
 ROCK_SKIN = 1.5                          # wall left in front of the snap clips (they catch on its back face). MEASURE lip underside to clip shoulder.
 
 # ---------------- charger USB-C (left end wall) ----------------
-CHG_Y, CHG_Z = 5.0, -20.5 + 3.5          # slot centre; floor top is -20.5
 FLOOR_TOP = -14.5 - DEEP
+# Both USB-C openings (charger in the left end wall, ESP32 in the right end wall): 13 wide x 8 tall, 45 degree chamfer on the outside.
+# The outer wall face is flat down to z=-22 (then the bottom edge rounds off), so the hole centre is z=-16.4: the chamfer ends at -21.9.
+PORT_W, PORT_H, PORT_CHAMFER, PORT_Z = 13.0, 8.0, 1.5, -16.4
+CHG_Y, CHG_Z = 5.0, PORT_Z              # charger port centre
+WALL_CY = 17.0                          # middle of the end walls (y -10 .. 44); the ESP32 port is centred here
 
 # ---------------- ESP32-S3 SuperMini seat (replaces the long Arduino Micro seat) ----------------
 # The original seat is a 2 mm deep trench from x=55.5 to the end wall, y -2.45..16.33, sized for an Arduino Micro (48 mm).
@@ -80,8 +84,11 @@ FLOOR_TOP = -14.5 - DEEP
 # pocket bottom = -16.74 - 2.8 - 2.54 - 0.2 = about -22.3, i.e. 1.8 mm below the floor top.
 BOARD_FRONT_X, BOARD_LEN = 104.3, 22.5
 SEAT_CLEAR = 0.5
-SEAT_Y0, SEAT_Y1 = -2.45, 16.33
+OLD_TRENCH_Y0, OLD_TRENCH_Y1 = -2.45, 16.33      # the original Arduino Micro trench (refilled below)
+SEAT_Y0, SEAT_Y1 = WALL_CY - 9.4, WALL_CY + 9.4   # SuperMini pocket, centred on the end wall so its USB-C is centred horizontally
 SEAT_DEPTH = 1.8
+WALL_INNER_X = 102.14                   # inner face of the right wall where the original had no Arduino trench (y > 16.4)
+BOARD_TOP_Z = -14.0                     # head room above the board where the wall is cut back for it
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -108,6 +115,37 @@ def frustum(cx, cy, z0, z1, w0, h0, grow):
     v[:, 0] += cx; v[:, 1] += cy
     f = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
     m = trimesh.Trimesh(v, np.array(f), process=False)
+    assert m.is_watertight and m.volume > 0
+    return m
+
+def frustum_x(x_small, x_large, cy, cz, w, h, grow):
+    """Tapered cutter along x: w x h at x_small, bigger by `grow` on every side at x_large (the large end may be on either side)."""
+    a, b = w / 2.0, h / 2.0
+    A, B = a + grow, b + grow
+    v = np.array([[x_small, cy - a, cz - b], [x_small, cy + a, cz - b], [x_small, cy + a, cz + b], [x_small, cy - a, cz + b],
+                  [x_large, cy - A, cz - B], [x_large, cy + A, cz - B], [x_large, cy + A, cz + B], [x_large, cy - A, cz + B]], float)
+    f = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+    m = trimesh.Trimesh(v, np.array(f), process=False)
+    if m.volume < 0: m.invert()
+    assert m.is_watertight and m.volume > 0
+    return m
+
+def usb_port(cy, cz, x_out, direction):
+    """Cutter for a 13 x 8 mm USB-C opening through an end wall whose outer face is at x_out (direction +1: wall on the right, -1: on the left),
+    with a 45 degree chamfer of PORT_CHAMFER on the outside."""
+    c = PORT_CHAMFER
+    x_in = x_out - direction * 6.3                                    # wall is 6 mm: just through it, so the cutter does not nick the pillar beside the charger
+    x_start = x_out - direction * c                                   # where the chamfer starts
+    through = box(min(x_in, x_start), max(x_in, x_start), cy - PORT_W / 2, cy + PORT_W / 2, cz - PORT_H / 2, cz + PORT_H / 2)
+    cone = frustum_x(x_start, x_out + direction * 0.5, cy, cz, PORT_W, PORT_H, c + 0.5)    # 45 degrees: grow equals the length
+    return [through, cone]
+
+def wedge_x(x0, x1, tri):
+    """Triangular prism along x: `tri` is three (y, z) points."""
+    v = np.array([[x0, y, z] for y, z in tri] + [[x1, y, z] for y, z in tri], float)
+    f = [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1), (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]
+    m = trimesh.Trimesh(v, np.array(f), process=False)
+    if m.volume < 0: m.invert()
     assert m.is_watertight and m.volume > 0
     return m
 
@@ -142,22 +180,31 @@ old_stand_holes = [(-3.3 - EXT, 5.6), (-3.3 - EXT, 28.4), (101.4, 28.4)]        
 fill += [cyl(x, y, -18.0 - DEEP, FLOOR_TOP + 0.1, 1.7) for x, y in old_stand_holes]
 fill.append(cyl(101.4, 5.6, -18.0 - DEEP, -16.5 - DEEP, 1.7))                                 # hole in the lowered board seat
 # fill the long Arduino Micro trench back up to the normal floor (x 54 .. just past the wall step); the SuperMini pocket is cut below
-fill.append(box(53.9, BOARD_FRONT_X + 0.15, SEAT_Y0 - 0.15, SEAT_Y1 + 0.15, -16.5 - DEEP - 0.2, FLOOR_TOP))
+fill.append(box(52.0, BOARD_FRONT_X + 0.15, OLD_TRENCH_Y0 - 0.6, OLD_TRENCH_Y1 + 1.6, -16.5 - DEEP - 0.2, FLOOR_TOP))   # also covers the thin groove beside the trench (y up to 17.3)
+# plug the old ESP32 opening (12.5 x 6.2 mm, y 0.69..13.19, z -19.84..-13.64, outer chamfer 1.5 mm) flush with the flat outer face
+fill.append(box(104.3, 108.14, -1.2, 15.2, -21.6, -11.9))
 body = union(body, fill + bosses)
 
 # stand magnets in the floor (pockets open at the bottom face, z = -18 - DEEP)
 zb = -18.0 - DEEP
-stand_magnets = [(-3.3, 5.6), (-3.3, 28.4), (101.4, 28.4), (24.0, 5.6), (74.1, 28.4)]
+stand_magnets = [(-3.3, 5.6), (-3.3, 28.4), (24.0, 5.6), (74.1, 28.4)]      # (101.4, 28.4) dropped: the moved SuperMini pocket now reaches that spot
 cuts = [cyl(x, y, zb - 0.5, zb + POCKET_H, POCKET_D / 2) for x, y in stand_magnets]
 cuts += [cyl(x, y, -1.0 - POCKET_H, -0.5, POCKET_D / 2) for x, y in CORNERS]                  # cover magnet pockets (top of columns)
 cuts.append(box(BOARD_FRONT_X - BOARD_LEN - SEAT_CLEAR, BOARD_FRONT_X, SEAT_Y0, SEAT_Y1, FLOOR_TOP - SEAT_DEPTH, FLOOR_TOP + 0.6))   # SuperMini pocket
+# where the wall is thicker than the old trench (y > 16.4) cut it back to the board front so the board can reach the wall
+cuts.append(box(WALL_INNER_X - 0.5, BOARD_FRONT_X, SEAT_Y0, SEAT_Y1, FLOOR_TOP - SEAT_DEPTH, BOARD_TOP_Z))
 # side IR LED window in the new left end wall (outer face x = -10 - EXT, inner face x = -4 - EXT)
 xo, xi = -10.0 - EXT, -4.0 - EXT
 cuts.append(cyl_x(xo - 0.5, xi + 0.5, CY, SIDE_LED_Z, LED_HOLE_D / 2))
 cuts.append(cyl_x(xi - LED_FLANGE_DEPTH, xi + 1.0, CY, SIDE_LED_Z, LED_FLANGE_D / 2))
-# charger USB-C: counterbore for the plug body from outside, narrow slot through the rest of the wall
-cuts.append(box(xo - 0.5, xo + 3.0, CHG_Y - 7.0, CHG_Y + 7.0, CHG_Z - 4.0, CHG_Z + 4.0))
-cuts.append(box(xo - 0.5, xi + 0.5, CHG_Y - 4.9, CHG_Y + 4.9, CHG_Z - 2.0, CHG_Z + 2.0))
+# charger USB-C: 13 x 8 mm through the wall with a chamfered outside (same as the ESP32 opening)
+cuts += usb_port(CHG_Y, CHG_Z, xo, -1)
+# charger board room: the cover-magnet pillar next to the charger opening (x=-45.2, y=-3.2, radius 3.4) would hit the board's edge.
+# A 45 degree slope cut into the bottom of its +y side: board edge (y=-3.5) plus clearance at floor level, full pillar again CHG_SLOPE_H higher.
+CHG_SLOPE_Y, CHG_SLOPE_H = CHG_Y - 8.5 - 0.4, 4.5
+cuts.append(wedge_x(xi, xi + 6.0, [(CHG_SLOPE_Y, FLOOR_TOP), (CHG_SLOPE_Y + CHG_SLOPE_H, FLOOR_TOP + CHG_SLOPE_H), (CHG_SLOPE_Y + CHG_SLOPE_H, FLOOR_TOP)]))
+# ESP32 USB-C in the right end wall (outer face x = 108.14), centred on the wall
+cuts += usb_port(WALL_CY, PORT_Z, 108.14, +1)
 # rocker switch in the back wall (outer face y = 44, inner face y = 38), centred on the extension
 cuts.append(box(EXT_CX - ROCK_W / 2, EXT_CX + ROCK_W / 2, 37.5, 44.5, ROCK_Z - ROCK_H / 2, ROCK_Z + ROCK_H / 2))
 cuts.append(box(EXT_CX - 9.0, EXT_CX + 9.0, 37.5, 44.0 - ROCK_SKIN, max(ROCK_Z - 6.5, FLOOR_TOP), ROCK_Z + 6.5))   # room behind the skin for the clips to spring out

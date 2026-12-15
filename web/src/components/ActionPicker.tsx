@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Action } from '../protocol/codec';
 import { ActionType, NUM_TEXTS, WIDGETS } from '../protocol/ids';
-import { DEVICE_LIBRARY, MACRO_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, defaultParam, findCommand } from '../devices/library';
+import { DEVICE_LIBRARY, KNOB_DEVICE, MACRO_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, defaultParam, findCommand } from '../devices/library';
 import { KEY_GROUPS, MOD_LABELS, TEXT_MAX, comboKey, comboMod, comboParam, textProblem } from '../devices/keyboard';
 import { useDeck } from '../store';
 import { SearchSelect, type Group } from './SearchSelect';
@@ -76,7 +76,7 @@ function TextField({ value, onChange }: { value: Action; onChange: (a: Action) =
 
 export function ActionPicker({ value, onChange, allowMacro = true, label, name }: Props) {
   const found = findCommand(value.type);
-  const devices = allowMacro ? [...DEVICE_LIBRARY, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, MACRO_DEVICE] : [...DEVICE_LIBRARY, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE];
+  const devices = allowMacro ? [...DEVICE_LIBRARY, KNOB_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, MACRO_DEVICE] : [...DEVICE_LIBRARY, KNOB_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE];
   const groups: Group[] = devices.map((d) => ({ label: d.name, options: d.commands.map((c) => ({ value: c.type, label: c.label, hint: `${d.protocol} ${(c.params ?? []).map((p) => p.label).join(' ')}` })) }));
   const change = (typeStr: string) => {
     const type = Number(typeStr);

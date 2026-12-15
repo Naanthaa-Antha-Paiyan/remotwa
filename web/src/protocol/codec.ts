@@ -43,8 +43,9 @@ export function actionValid(a: Action): boolean {
     case ActionType.KeyCombo: { const key = a.param & 0xff, mod = (a.param >> 8) & 0xff; return a.param >= 0 && key >= 0x04 && key <= 0x73 && mod <= 0x0f; }
     case ActionType.Media: return a.param >= 1 && a.param <= 7;
     case ActionType.OpenApp: case ActionType.TypeText: case ActionType.TypeSecret: return a.param >= 0 && a.param < NUM_TEXTS;
-    case ActionType.ShowWidget: { const id = a.param & 0xff, sec = (a.param >> 8) & 0xff; return a.param >= 0 && id >= 1 && id <= 5 && sec <= 60; }
+    case ActionType.ShowWidget: { const id = a.param & 0xff, sec = (a.param >> 8) & 0xff; return a.param >= 0 && id >= 1 && id <= 7 && sec <= 60; }
     case ActionType.CycleWidgets: return Number.isInteger(a.param) && a.param >= 0 && a.param <= 60;
+    case ActionType.SetTarget: return Number.isInteger(a.param) && a.param >= 0 && a.param <= 3;
     case ActionType.FanToggle: return Number.isInteger(a.param) && a.param >= 1 && a.param <= 5;
     case ActionType.Countdown: return Number.isInteger(a.param) && a.param >= 0 && a.param <= 180;
     case ActionType.PlayAnimation: return Number.isInteger(a.param) && a.param >= 0 && a.param <= 60;
@@ -63,7 +64,7 @@ export function validateConfig(c: Config): string | null {
   if (!Number.isInteger(c.contrast) || c.contrast < 0 || c.contrast > 255) return 'contrast must be 0-255';
   if (c.rotate180 !== 0 && c.rotate180 !== 1) return 'rotate must be 0 or 1';
   if (!Number.isInteger(c.knobMode) || c.knobMode < 0 || c.knobMode > 4) return 'knob mode must be 0-4';
-  if (!Array.isArray(c.widgets) || c.widgets.length !== 3 || c.widgets.some((w) => !Number.isInteger(w) || w < 0 || w > 5)) return 'widget slots must be 0-5';
+  if (!Array.isArray(c.widgets) || c.widgets.length !== 3 || c.widgets.some((w) => !Number.isInteger(w) || w < 0 || w > 7)) return 'widget slots must be 0-5';
   if ((c.clock24 !== 0 && c.clock24 !== 1) || (c.clockSeconds !== 0 && c.clockSeconds !== 1)) return 'clock options must be 0 or 1';
   if (!Array.isArray(c.prayers) || c.prayers.length !== 5 || c.prayers.some((p) => !Number.isInteger(p) || (p !== PRAYER_OFF && (p < 0 || p > 1439)))) return 'prayer times must be 00:00-23:59 or off';
   if (!actionValid(c.knobCw) || !actionValid(c.knobCcw) || !actionValid(c.knobPush)) return 'invalid knob action';

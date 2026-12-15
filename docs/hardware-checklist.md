@@ -32,9 +32,9 @@ Work through this once after flashing firmware 0.7.0. Tick each line; note anyth
 - [ ] Clock through a restart: restart the board (button or update): the time stays correct without reconnecting the web app.
 - [ ] Clock after a power loss: switch the board off for a minute, switch it on: the Clock widget shows the old time with "~ approx. time"; connecting the web app corrects it and the mark goes away.
 
-## Firmware 1.0.0 (rename to remotwa)
-- [ ] Serial monitor at boot: `config: ... BLE advertising as remotwa (fw 1.0.0)`.
+## Firmware 1.0.1 (rename to remotwa)
+- [ ] Serial monitor at boot: `config: ... BLE advertising as remotwa (fw 1.0.1)`.
 - [ ] Windows Settings > Bluetooth & devices: remove any old entry for the board (it may still be listed under its previous Bluetooth name), switch the board off and on, pair **remotwa** again (keyboard and the web app).
-- [ ] The OLED System info widget shows "remotwa fw 1.0.0".
+- [ ] The OLED System info widget shows "remotwa fw 1.0.1".
 - [ ] Web app header and Connect list show "remotwa".
 - [ ] If a custom Bluetooth name was saved earlier on the board it is kept: reset it to "remotwa" on the Device tab if you want the default back.

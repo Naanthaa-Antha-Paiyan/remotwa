@@ -49,11 +49,15 @@ export const WIDGET_DEVICE: LibDevice = { id: 'widget', name: 'Widgets (OLED)', 
   { id: 'countdown', label: 'Countdown timer', type: ActionType.Countdown, defaultParam: 5,
     params: [[0, 'reset it'], ...[1, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120].map((m) => [m, `start / pause (${m} min)`])].map(([value, label]) => ({ value: value as number, label: label as string })) },
 ] };
+export const KNOB_DEVICE: LibDevice = { id: 'knob', name: 'Knob target', protocol: 'knob', commands: [
+  { id: 'set-target', label: 'Switch what the knob controls', type: ActionType.SetTarget, defaultParam: 0,
+    params: [[0, 'next (fan, AC, light, fan ...)'], [1, 'the fan'], [2, 'the AC'], [3, 'the light']].map(([value, label]) => ({ value: value as number, label: label as string })) },
+] };
 export const MACRO_DEVICE: LibDevice = { id: 'macro', name: 'Macro', protocol: 'sequence', commands: [
   { id: 'macro', label: 'Run macro', type: ActionType.Macro, params: range(0, 3, (n) => `macro ${n}`) },
 ] };
 
-const ALL = [...DEVICE_LIBRARY, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, MACRO_DEVICE];
+const ALL = [...DEVICE_LIBRARY, KNOB_DEVICE, PC_DEVICE, SCREEN_DEVICE, WIDGET_DEVICE, MACRO_DEVICE];
 
 export function findCommand(type: number): { device: LibDevice; cmd: LibCommand } | null {
   for (const device of ALL) for (const cmd of device.commands) if (cmd.type === type) return { device, cmd };
@@ -85,6 +89,7 @@ export function shortAction(a: Action, texts?: string[]): string {
   if (a.type === ActionType.ShowWidget) return widgetName(a.param & 0xff).toLowerCase();
   if (a.type === ActionType.CycleWidgets) return 'cycle widgets';
   if (a.type === ActionType.FanToggle) return `fan ${a.param} / off`;
+  if (a.type === ActionType.SetTarget) return a.param === 0 ? 'knob: next' : `knob: ${['', 'fan', 'AC', 'light'][a.param]}`;
   if (a.type === ActionType.Countdown) return a.param === 0 ? 'timer reset' : `timer ${a.param} min`;
   if (a.type === ActionType.OpenApp) return `open ${texts?.[a.param] || '(empty)'}`;
   if (a.type === ActionType.TypeText) return `type ${texts?.[a.param] || '(empty)'}`;

@@ -22,20 +22,20 @@ export const FORMAT_VERSION = 6;
 export const DEFAULT_CONTRAST = 207;
 
 export enum ActionType {
-  None = 0, FanPower, FanSpeed, FanBoost, FanOffIfOn, AcToggle, AcOn, AcOff, AcSwingPulse, LightPower, LightCt, Macro, KeyCombo, Media, OpenApp, TypeText, ShowMessage, PlayAnimation, ShowWidget, CycleWidgets, Countdown, FanToggle, TypeSecret,
+  None = 0, FanPower, FanSpeed, FanBoost, FanOffIfOn, AcToggle, AcOn, AcOff, AcSwingPulse, LightPower, LightCt, Macro, KeyCombo, Media, OpenApp, TypeText, ShowMessage, PlayAnimation, ShowWidget, CycleWidgets, Countdown, FanToggle, TypeSecret, SetTarget,
 }
 export const ACTION_LABELS: Record<number, string> = {
   [ActionType.None]: 'none', [ActionType.FanPower]: 'fan power', [ActionType.FanSpeed]: 'fan speed',
   [ActionType.FanBoost]: 'fan boost', [ActionType.FanOffIfOn]: 'fan off if on', [ActionType.AcToggle]: 'AC on/off',
   [ActionType.AcOn]: 'AC on', [ActionType.AcOff]: 'AC off', [ActionType.AcSwingPulse]: 'AC swing pulse',
   [ActionType.LightPower]: 'light power', [ActionType.LightCt]: 'light colour temp', [ActionType.Macro]: 'macro',
-  [ActionType.KeyCombo]: 'PC shortcut', [ActionType.Media]: 'media key', [ActionType.OpenApp]: 'open app', [ActionType.TypeText]: 'type text', [ActionType.ShowMessage]: 'show message', [ActionType.PlayAnimation]: 'play animation', [ActionType.ShowWidget]: 'show widget', [ActionType.CycleWidgets]: 'cycle widgets', [ActionType.Countdown]: 'countdown timer', [ActionType.FanToggle]: 'fan speed / off', [ActionType.TypeSecret]: 'type password',
+  [ActionType.KeyCombo]: 'PC shortcut', [ActionType.Media]: 'media key', [ActionType.OpenApp]: 'open app', [ActionType.TypeText]: 'type text', [ActionType.ShowMessage]: 'show message', [ActionType.PlayAnimation]: 'play animation', [ActionType.ShowWidget]: 'show widget', [ActionType.CycleWidgets]: 'cycle widgets', [ActionType.Countdown]: 'countdown timer', [ActionType.FanToggle]: 'fan speed / off', [ActionType.SetTarget]: 'switch knob target', [ActionType.TypeSecret]: 'type password',
 };
 export enum KnobTurn { None = 0, FanSpeed, AcTemp, LightBrightness }
 export const KNOB_TURN_LABELS: Record<number, string> = {
   [KnobTurn.None]: 'none', [KnobTurn.FanSpeed]: 'fan speed', [KnobTurn.AcTemp]: 'AC temperature', [KnobTurn.LightBrightness]: 'light brightness',
 };
-export const KEY_NAMES = ['Top 1', 'Top 2', 'Top 3', 'Top 4', 'Bottom 1', 'Bottom 2', 'Bottom 3', 'Bottom 4', 'Red key'];
+export const KEY_NAMES = ['Top 1', 'Top 2', 'Top 3', 'Top 4', 'Bottom 1', 'Bottom 2', 'Bottom 3', 'Bottom 4', 'Hero key'];
 export const KNOB_CONTEXT_NAMES = ['Fan', 'AC', 'Light'];
 
 export enum Command { Save = 1, ResetDefaults = 2, Reload = 3, Version = 4, DisplaySave = 5, DisplayReset = 6, DisplayReload = 7, Capture = 8, AnimSettings = 9, AnimBegin = 10, AnimEnd = 11, AnimDelete = 12, SetTime = 13, PreviewWidget = 14, SetName = 15, FwBegin = 16, FwEnd = 17, FwAbort = 18 }
@@ -56,6 +56,8 @@ export const WIDGETS: Array<{ id: number; name: string; hint: string }> = [
   { id: 3, name: 'Next prayer', hint: 'Uses the prayer times you set below' },
   { id: 4, name: 'Connection', hint: 'Uptime, and how long the deck has been linked' },
   { id: 5, name: 'System info', hint: 'Memory, firmware version and build date' },
+  { id: 6, name: 'PC stats', hint: 'CPU, memory and disk of this PC. Needs the remotwa Windows app running' },
+  { id: 7, name: 'YouTube', hint: 'Subscribers and the last video. Set the channel under Display > Widgets (Windows app)' },
 ];
 export const widgetName = (id: number) => WIDGETS.find((w) => w.id === id)?.name ?? 'none';
 export const PRAYER_NAMES = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];

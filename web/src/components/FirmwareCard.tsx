@@ -16,7 +16,7 @@ export function FirmwareCard() {
   const [file, setFile] = useState<{ name: string; bytes: Uint8Array; check: ImageCheck } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const can = connected && fw !== null && compareVersions(fw, '0.8.0') >= 0;
+  const can = connected && fw !== null && compareVersions(fw, '1.2.0') >= 0;
   // The version is asked for once when connecting; if that single request is missed, ask again here (a few tries), then offer a button.
   const [reading, setReading] = useState(false);
   const [gaveUp, setGaveUp] = useState(false);
@@ -63,7 +63,7 @@ export function FirmwareCard() {
         : fw === null ? (gaveUp && !reading
           ? <div className="row"><p className="small warn-text">The board did not report its firmware version. It may be running an older firmware, or the link was busy.{lastErr && <> <span className="muted">Last error: {lastErr}.</span></>}</p><button className="btn" onClick={() => void readVersion()}>Try again</button></div>
           : <p className="small muted" role="status">Reading the firmware version…</p>)
-        : !can ? <p className="small warn-text">Firmware {fw} cannot be updated over Bluetooth. Flash version 0.8.0 once with the USB cable (steps in the README); after that updates are wireless.</p> : (
+        : !can ? <p className="small warn-text">Firmware {fw} cannot be updated from here. Flash version 1.2.0 or newer once with the USB cable (steps in the README); after that updates are wireless.</p> : (
           <>
             <p className="small">On the board: <b>{fw}</b></p>
             <div className="row">

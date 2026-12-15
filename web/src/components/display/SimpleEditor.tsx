@@ -5,6 +5,7 @@ import { DEFAULT_SCENARIO, SCENARIO_PRESETS, scenarioVars, useScene } from '../.
 import { pixelsFor, type Preview } from './usePreview';
 import { AnimationCard } from './AnimationCard';
 import { WidgetsCard } from './WidgetsCard';
+import { YoutubeCard } from './YoutubeCard';
 
 const KEY = 'deckSimple';
 interface Simple { preset: string; options: Options }
@@ -88,6 +89,7 @@ export function SimpleEditor({ preview, onAdvanced }: { preview: Preview; onAdva
         </div>
       </div>
       <WidgetsCard />
+      <YoutubeCard />
       <AnimationCard />
     </div>
   );

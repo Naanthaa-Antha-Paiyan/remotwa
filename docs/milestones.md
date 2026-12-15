@@ -15,7 +15,7 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 - [x] Phase 1: toolchain, board detection, USB stability, upload, LED blink, serial output.
 - [x] Phase 2: IR receive (TSOP38238). Fan (NEC), Samsung AC (SAMSUNG_AC, full state) and slab light (NEC) captured: `docs/ir-captures.md`.
 - [~] Phase 3: transmitter works, fan boost confirmed on the real fan (`docs/phase3-transmitter.md`).
-- [x] Phase 5: nine keys. Diode matrix (rows GPIO 6 = top, 7 = bottom; columns GPIO 1, 2, 8, 9) + red key GPIO 13 + knob 10/11/12. All 9 keys and the knob were pressed against `firmware/m0_keymap_test`. Pin tables in older docs are obsolete: see `docs/key-map.md` (measured) and `docs/nine-key-wiring.md`.
+- [x] Phase 5: nine keys. Diode matrix (rows GPIO 6 = top, 7 = bottom; columns GPIO 1, 2, 8, 9) + hero key GPIO 13 + knob 10/11/12. All 9 keys and the knob were pressed against `firmware/m0_keymap_test`. Pin tables in older docs are obsolete: see `docs/key-map.md` (measured) and `docs/nine-key-wiring.md`.
 - [x] OLED SSD1306 128x64 on SDA 43 / SCL 44. Battery gauge on GPIO 3 (reads about 3.3 V, still to be checked against a multimeter).
 
 ## Web-app project milestones
@@ -46,4 +46,18 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 - [x] Fw 1.0.0: the project is now called **remotwa** everywhere: Bluetooth name, OLED text, keyboard manufacturer string, firmware marker (`REMOTWA-FW:`), web app, file names, docs. The old name no longer appears in the repository or in the firmware binary. Config export files use the format name `remotwa-config` (files exported by older builds are not accepted). Windows may still list the board under its old Bluetooth name: remove that entry in Settings > Bluetooth & devices and pair again.
 
 ## Serial test commands (115200)
-`k<0-8>` tap key, `h<0-8>` hold key (0-3 top row, 4-7 bottom row, 8 red), `l`/`r` knob left/right, `p` knob push, `s` status, `w` wake, `t` test screen, `x` self-test, `c` print the clock. Hold the red key at power-on for the hardware test screen.
+`k<0-8>` tap key, `h<0-8>` hold key (0-3 top row, 4-7 bottom row, 8 hero key), `l`/`r` knob left/right, `p` knob push, `s` status, `w` wake, `t` test screen, `x` self-test, `c` print the clock. Hold the red key at power-on for the hardware test screen.
+
+## Firmware 1.0.1
+- [x] The Chrome pairing list showed the old short name "Desk" (it came from the advertising packet). The packet now carries the real name; the keyboard appearance moved to the scan response.
+
+## Firmware 1.1.0 to 1.3.0 and the tray app: settings over WebHID
+- 1.1.0/1.1.1: vendor HID collection (usage page 0xFF42) added; 1.2.0: the whole settings link (config, scene, commands, screen capture, animation and firmware upload, state, events) moves onto it; 1.3.0: the old GATT service is removed (the board advertises only the keyboard service plus its name).
+- Web app: WebHID client with automatic detection (no chooser after the first grant), one Bluetooth connection shared with the keyboard. Windows tray app (`desktop/`, installer via `npm run dist`) hosts the web UI, sets the clock on connect, after sleep and every 30 minutes.
+- Checked on the real board with 1.3.0: connect, config read 104 ms and write, scene read and write, animation info, screen capture 450 ms, firmware-update start and abort, 60 KB upload in 0.6 s, self-test 99 PASS / 0 failed.
+- After a reflash, Windows may keep the old Bluetooth subscription: remove the device in Windows Bluetooth settings and pair again.
+
+## Firmware 1.4.0: PC stats and YouTube widgets, knob target key
+- Widgets 6 (PC stats) and 7 (YouTube) on the OLED, fed by the tray app over vendor channel 6; YouTube settings (channel + API key, key encrypted by Windows) in the web UI when it runs inside the tray app. Instagram is not included.
+- New key action "Switch what the knob controls" (next / fan / AC / light).
+- A widget preview now wakes the screen. Self-test: 106 PASS (new checks for the action, widget ids, data frames and number formatting). Desktop: `npm test` (6 tests).

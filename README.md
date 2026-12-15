@@ -1,11 +1,13 @@
 # remotwa
 
+<p align="center"><img src="assets/icon-tile-256.png" width="128" alt="remotwa"></p>
+
 One small desk remote for everything: a **9-key + knob wireless controller** built on an **ESP32-S3 SuperMini**. It sends **infrared** commands (ceiling fan, air conditioner, light) and acts as a **Bluetooth keyboard** for your PC. You set up the keys, the knob and the OLED screen from a web page in Chrome or Edge. No cloud, no account, works offline.
 
 This is the follow-up to the Part 1 breadboard prototype (`guide/`). The Part 2 build guide is in [`guide-part2/`](guide-part2/).
 
 ## What it does
-- **8 mechanical keys + 1 big red key + a rotary knob**, each key with a short-press and a hold action.
+- **8 mechanical keys + 1 big hero key + a rotary knob**, each key with a short-press and a hold action.
 - **IR transmitter** (IR LED through a 2N2222A transistor): fan, Samsung AC, slab light. The board tracks the assumed state because IR is one-way.
 - **Bluetooth keyboard**: PC shortcuts, media keys, open an app, type text, type a hidden password.
 - **0.96" OLED (128x64)** with a layout editor, looks, clock, timer, prayer times, animations.
@@ -17,6 +19,7 @@ This is the follow-up to the Part 1 breadboard prototype (`guide/`). The Part 2 
 | Folder | What is in it |
 |---|---|
 | `firmware/desk_controller/` | The main firmware (Arduino, ESP32-S3, NimBLE-Arduino). |
+| `desktop/` | Windows tray app: finds the remote by itself and keeps its clock right (see `desktop/README.md`). |
 | `firmware/releases/` | Ready-to-install firmware file for the Bluetooth update. |
 | `firmware/` (other folders) | Small test sketches used while building (pin scans, IR tests, matrix tests). |
 | `web/` | The configurator: Vite + React + TypeScript + Zustand, with automated tests. |
@@ -60,7 +63,7 @@ The codes in `docs/ir-captures.md` are from the builder's own fan (NEC), slab li
 The firmware has an on-board self-test: open the serial monitor at 115200 and send `x`.
 
 ## Status
-Firmware **1.0.0**. Milestones and what has been tested on real hardware: [`docs/milestones.md`](docs/milestones.md).
+Firmware **1.4.2**. Milestones and what has been tested on real hardware: [`docs/milestones.md`](docs/milestones.md).
 Parked ideas (Windows helper app, Wi-Fi smart devices): [`docs/parked-windows-app.md`](docs/parked-windows-app.md).
 
 ## 3D-printed case
