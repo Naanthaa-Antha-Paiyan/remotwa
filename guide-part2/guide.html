@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>remotwa - Part 2: the finished desk console</title>
+<style>
+@page { size: A4; margin: 14mm 15mm; }
+:root { --ink:#1b1f2a; --muted:#5b6475; --accent:#e8590c; --soft:#fff4ec; --line:#e3e6ec; --ok:#e6f6ec; --okline:#2f9e5a; --warn:#fff8dc; --warnline:#d9a400; --bad:#fdecec; --badline:#d64545; --code:#f3f5f9; }
+* { box-sizing:border-box; }
+body { font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; color:var(--ink); font-size:10.4pt; line-height:1.42; margin:0; }
+h1 { font-size:30pt; line-height:1.1; margin:0 0 6mm; }
+h2 { font-size:17pt; margin:0 0 3mm; padding-bottom:2mm; border-bottom:3px solid var(--accent); }
+h3 { font-size:12pt; margin:4mm 0 1.5mm; }
+p { margin:0 0 3mm; }
+.page { page-break-after:always; }
+.page:last-child { page-break-after:auto; }
+.cover { height:255mm; display:flex; flex-direction:column; justify-content:center; }
+.tag { display:inline-block; background:var(--accent); color:#fff; font-weight:700; padding:1.5mm 4mm; border-radius:20px; font-size:10pt; letter-spacing:.5px; margin-bottom:6mm; width:max-content; }
+.sub { font-size:14pt; color:var(--muted); margin-bottom:10mm; }
+.cover ul { font-size:12.5pt; padding-left:6mm; }
+.box { border-left:5px solid; border-radius:4px; padding:2.2mm 3.5mm; margin:2.5mm 0 3mm; font-size:9.8pt; }
+.tip { background:var(--ok); border-color:var(--okline); }
+.warn { background:var(--warn); border-color:var(--warnline); }
+.danger { background:var(--bad); border-color:var(--badline); }
+.info { background:var(--soft); border-color:var(--accent); }
+table { border-collapse:collapse; width:100%; margin:2mm 0 3mm; font-size:9.6pt; }
+th,td { border:1px solid var(--line); padding:1.4mm 2.6mm; text-align:left; vertical-align:top; }
+th { background:#f6f7fa; }
+code, pre { font-family: Consolas, Menlo, "Courier New", monospace; }
+code { background:var(--code); padding:0 1.5mm; border-radius:3px; font-size:10pt; }
+pre { background:#1e2330; color:#e8ecf4; padding:4mm; border-radius:6px; font-size:8.3pt; line-height:1.35; white-space:pre-wrap; margin:2mm 0 4mm; }
+pre .c { color:#8da0c0; }
+ol, ul { margin:0 0 3mm; padding-left:6.5mm; }
+li { margin-bottom:1.5mm; }
+.step { display:flex; gap:4mm; align-items:flex-start; margin-bottom:2.5mm; }
+.num { flex:0 0 8mm; height:8mm; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; text-align:center; line-height:8mm; font-size:10.5pt; }
+.step div:last-child { flex:1; }
+.flow { display:flex; align-items:center; justify-content:space-between; gap:2mm; margin:4mm 0; }
+.flow div.b { flex:1; text-align:center; background:var(--soft); border:2px solid var(--accent); border-radius:8px; padding:3mm 1mm; font-weight:600; font-size:9.5pt; }
+.flow div.a { font-size:16pt; color:var(--accent); }
+.small { font-size:9.5pt; color:var(--muted); }
+svg { max-width:100%; }
+.two { display:flex; gap:5mm; } .two > div { flex:1; }
+.teaser { background:linear-gradient(135deg,#1b1f2a,#2d3550); color:#fff; border-radius:12px; padding:8mm; }
+.teaser h2 { border-color:var(--accent); color:#fff; }
+.teaser li { margin-bottom:2.5mm; }
+</style></head><body>
+
+<!-- COVER -->
+<div class="page cover">
+  <div class="tag">PART 2 &middot; THE FINISHED CONSOLE</div>
+  <h1>remotwa<br>One Remote for Your Desk</h1>
+  <div class="sub">Turn the Part 1 breadboard into a wireless desk remote: mechanical keys, a knob, an OLED screen and a battery. It controls your fan, AC and light by infrared, and works as a Bluetooth keyboard for your PC. You set it up from a web page in Chrome or Edge.</div>
+  <ul>
+    <li>What you are building and the parts list</li>
+    <li>Wiring: keys, knob, screen, IR LED, battery</li>
+    <li>Install the software and flash the firmware</li>
+    <li>Set up keys, knob and screen from the web app</li>
+    <li>Pair it with your PC as a keyboard</li>
+    <li>Fixes for common problems and battery safety</li>
+  </ul>
+  <p class="small" style="margin-top:12mm">All files, firmware and the web app: <b>github.com/Naanthaa-Antha-Paiyan/remotwa</b><br>Part 1 (IR receiver and sender on a breadboard) is a separate guide: do that first if you have never captured a remote's codes.</p>
+</div>
+
+<!-- WHAT + PARTS -->
+<div class="page">
+<h2>1. What you are building</h2>
+<div class="flow">
+  <div class="b">8 keys + red key<br>+ knob</div><div class="a">&rarr;</div>
+  <div class="b">ESP32-S3<br>SuperMini</div><div class="a">&rarr;</div>
+  <div class="b">Transistor<br>+ IR LED</div><div class="a">&rarr;</div>
+  <div class="b">Fan / AC / Light</div>
+</div>
+<div class="flow">
+  <div class="b">Web app<br>(Chrome / Edge)</div><div class="a">&harr;</div>
+  <div class="b">Bluetooth</div><div class="a">&harr;</div>
+  <div class="b">ESP32-S3<br>SuperMini</div><div class="a">&rarr;</div>
+  <div class="b">OLED screen<br>+ PC keyboard</div>
+</div>
+<ul>
+<li><b>IR remote:</b> the keys send the fan, AC and light codes you captured in Part 1.</li>
+<li><b>Bluetooth keyboard:</b> a key can send a PC shortcut, a media key, open an app, type text or type a hidden password.</li>
+<li><b>Screen:</b> a 0.96&Prime; OLED shows the last action, appliance state and battery. Pick a look in the web app, or add a clock, timer or animation.</li>
+<li><b>Web app:</b> change what each key does (short press and hold), the knob, the screen, the Bluetooth name, and update the firmware over Bluetooth. No cloud, no account, works offline.</li>
+<li><b>Battery:</b> one Li-ion cell with a USB-C charger board. A rocker switch turns it on and off.</li>
+</ul>
+<div class="box info"><b>The IR link is one-way.</b> The board cannot ask the fan whether it is on, so it remembers what it last sent. If you also use the old remote, the screen can drift out of step: press the key once to re-sync.</div>
+
+<h3>Before you start</h3>
+<table>
+<tr><th>You should have</th><th>Why</th></tr>
+<tr><td>Done Part 1 (or have your remotes' IR codes)</td><td>The firmware sends <i>your</i> codes. Capturing them is explained in Part 1.</td></tr>
+<tr><td>A soldering iron and a little soldering practice</td><td>The matrix diodes, the board pins and the power wiring are soldered. Practise on a perfboard first if you are new to it.</td></tr>
+<tr><td>Windows 10 or 11 with Chrome or Edge</td><td>The web app talks to the board over Bluetooth from the browser.</td></tr>
+<tr><td>A 3D printer, or a way to get the case printed</td><td>The case is optional: the electronics work on the bench without it.</td></tr>
+</table>
+</div>
+
+<div class="page">
+<h2>2. Parts you need</h2>
+<table>
+<tr><th>Part</th><th>Qty</th><th>Notes</th></tr>
+<tr><td><b>ESP32-S3 SuperMini</b></td><td>1</td><td>The same board as Part 1. Solder the pin strips (or wires) properly this time.</td></tr>
+<tr><td>Mechanical keyboard switches + keycaps</td><td>9</td><td>8 white keys + 1 big red key.</td></tr>
+<tr><td><b>1N4148</b> diodes</td><td>8</td><td>One per white key (this is what lets 8 keys share 6 pins).</td></tr>
+<tr><td><b>KY-040</b> rotary encoder (knob)</td><td>1</td><td>With a push switch.</td></tr>
+<tr><td><b>SSD1306</b> OLED, 128&times;64, I2C (4 pins)</td><td>1</td><td>0.96&Prime;. I2C address 0x3C.</td></tr>
+<tr><td>IR LED 5 mm, 940 nm</td><td>2+</td><td>One or two in the case, plus spares (one of mine was dead).</td></tr>
+<tr><td><b>2N2222A</b> transistor</td><td>1</td><td>Switches the IR LED. Check your part's leg order.</td></tr>
+<tr><td>Resistors: <b>2.2 k&Omega;</b> (1), <b>100 &Omega;</b> (1 per LED), <b>220 k&Omega;</b> (2)</td><td>&mdash;</td><td>The 220 k&Omega; pair is the battery gauge divider.</td></tr>
+<tr><td><b>TP4056</b> USB-C charger board <b>with protection</b></td><td>1</td><td>Get the version with the extra protection chip (the one with 6 pads: B+, B&minus;, OUT+, OUT&minus;).</td></tr>
+<tr><td>Li-ion / LiPo cell, single cell, 3.7 V</td><td>1</td><td>About 52 &times; 34 &times; 6.5 mm fits the case. Check polarity before connecting.</td></tr>
+<tr><td>Rocker switch (KCD11)</td><td>1</td><td>The power switch.</td></tr>
+<tr><td><b>1N5819</b> Schottky diode</td><td>1</td><td>Between the switch and the board's 5V pin.</td></tr>
+<tr><td>Magnets 4 &times; 2 mm</td><td>about 15</td><td>12 for the lid, 2&ndash;3 for the stand (see the case section).</td></tr>
+<tr><td>Wire, solder, heat shrink, CA glue</td><td>&mdash;</td><td>Thin flexible wire is easier inside a small case.</td></tr>
+<tr><td>(optional) TSOP38238 IR receiver</td><td>1</td><td>Only for capturing your own remote codes (Part 1).</td></tr>
+</table>
+<div class="box info"><b>Tools:</b> soldering iron and solder, wire cutters, multimeter (very useful), a phone camera (it sees IR light), a 3D printer for the case.</div>
+</div>
+
+<!-- WIRING -->
+<div class="page">
+<h2>3. Wiring</h2>
+<div class="box danger"><b>Unplug USB and disconnect the battery while wiring.</b> Most of the problems I had were a bare wire touching the wrong pin. After soldering, look at the whole board for loose strands or wires that touch.</div>
+<table>
+<tr><th>Part</th><th>Board pin</th><th>Notes</th></tr>
+<tr><td>Matrix row TOP (diode cathode side)</td><td><b>GPIO 6</b></td><td>Top row of 4 keys</td></tr>
+<tr><td>Matrix row BOTTOM</td><td><b>GPIO 7</b></td><td>Bottom row of 4 keys</td></tr>
+<tr><td>Matrix columns, left to right</td><td><b>GPIO 1, 2, 8, 9</b></td><td>Key leg that is not on a diode</td></tr>
+<tr><td>Big red key</td><td><b>GPIO 13</b></td><td>Other leg to GND</td></tr>
+<tr><td>Knob CLK / DT / SW</td><td><b>GPIO 10 / 11 / 12</b></td><td>Knob + to <b>3V3</b>, GND to GND</td></tr>
+<tr><td>IR LED driver</td><td><b>GPIO 5</b></td><td>GPIO 5 &rarr; 2.2 k&Omega; &rarr; 2N2222A base</td></tr>
+<tr><td>OLED SDA / SCL</td><td><b>GPIO 43 / 44</b></td><td>VCC to 3V3, GND to GND</td></tr>
+<tr><td>Battery gauge</td><td><b>GPIO 3</b></td><td>Middle of the 2 &times; 220 k&Omega; divider</td></tr>
+<tr><td>GPIO 4</td><td>not used</td><td>Free (reserved)</td></tr>
+</table>
+
+<h3>The key matrix (8 keys, 2 rows &times; 4 columns)</h3>
+<svg viewBox="0 0 620 190" width="100%" role="img" aria-label="Key matrix">
+ <style>text{font:12px Segoe UI,Arial,sans-serif;fill:#1b1f2a} .w{stroke:#1b1f2a;stroke-width:2;fill:none} .k{fill:#fff4ec;stroke:#e8590c;stroke-width:2} .s{font-size:11px;fill:#5b6475}</style>
+ <line class="w" x1="40" y1="20" x2="40" y2="170"/><line class="w" x1="170" y1="20" x2="170" y2="170"/><line class="w" x1="300" y1="20" x2="300" y2="170"/><line class="w" x1="430" y1="20" x2="430" y2="170"/>
+ <text x="22" y="14">GPIO 1</text><text x="152" y="14">GPIO 2</text><text x="282" y="14">GPIO 8</text><text x="412" y="14">GPIO 9</text>
+ <g><rect class="k" x="28" y="44" width="24" height="22" rx="3"/><text x="32" y="59" class="s">key</text><line class="w" x1="40" y1="66" x2="40" y2="72"/><polygon points="33,72 47,72 40,84" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="40" y1="84" x2="40" y2="94"/></g>
+ <g><rect class="k" x="158" y="44" width="24" height="22" rx="3"/><text x="162" y="59" class="s">key</text><line class="w" x1="170" y1="66" x2="170" y2="72"/><polygon points="163,72 177,72 170,84" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="170" y1="84" x2="170" y2="94"/></g>
+ <g><rect class="k" x="288" y="44" width="24" height="22" rx="3"/><text x="292" y="59" class="s">key</text><line class="w" x1="300" y1="66" x2="300" y2="72"/><polygon points="293,72 307,72 300,84" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="300" y1="84" x2="300" y2="94"/></g>
+ <g><rect class="k" x="418" y="44" width="24" height="22" rx="3"/><text x="422" y="59" class="s">key</text><line class="w" x1="430" y1="66" x2="430" y2="72"/><polygon points="423,72 437,72 430,84" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="430" y1="84" x2="430" y2="94"/></g>
+ <line class="w" x1="20" y1="94" x2="520" y2="94"/><text x="528" y="98">GPIO 6</text><text x="470" y="88" class="s">TOP row</text>
+ <g><rect class="k" x="28" y="112" width="24" height="22" rx="3"/><text x="32" y="127" class="s">key</text><line class="w" x1="40" y1="134" x2="40" y2="140"/><polygon points="33,140 47,140 40,152" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="40" y1="152" x2="40" y2="162"/></g>
+ <g><rect class="k" x="158" y="112" width="24" height="22" rx="3"/><text x="162" y="127" class="s">key</text><line class="w" x1="170" y1="134" x2="170" y2="140"/><polygon points="163,140 177,140 170,152" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="170" y1="152" x2="170" y2="162"/></g>
+ <g><rect class="k" x="288" y="112" width="24" height="22" rx="3"/><text x="292" y="127" class="s">key</text><line class="w" x1="300" y1="134" x2="300" y2="140"/><polygon points="293,140 307,140 300,152" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="300" y1="152" x2="300" y2="162"/></g>
+ <g><rect class="k" x="418" y="112" width="24" height="22" rx="3"/><text x="422" y="127" class="s">key</text><line class="w" x1="430" y1="134" x2="430" y2="140"/><polygon points="423,140 437,140 430,152" fill="#fff" stroke="#1b1f2a" stroke-width="2"/><line class="w" x1="430" y1="152" x2="430" y2="162"/></g>
+ <line class="w" x1="20" y1="162" x2="520" y2="162"/><text x="528" y="166">GPIO 7</text><text x="470" y="156" class="s">BOTTOM row</text>
+</svg>
+<p class="small">Each white key: one leg to its column wire, the other leg to the <b>anode</b> (plain end) of a 1N4148. The diode's <b>black band</b> end goes to the row wire. The arrow in the drawing points toward the band. If you solder the diodes the wrong way round, nothing is detected.</p>
+</div>
+
+<div class="page">
+<h3>Shared power buses</h3>
+<p>Run one wire from the board's <b>3V3</b> pin to a small 3V3 bar, and one from <b>GND</b> to a GND bar, then connect to the bars:</p>
+<table>
+<tr><th>3V3 bar</th><th>GND bar</th></tr>
+<tr><td>OLED VCC, knob +, the IR LED resistor(s)</td><td>OLED GND, knob GND, red key, transistor emitter, battery gauge divider, TP4056 OUT&minus;</td></tr>
+</table>
+
+<h3>IR LED (same circuit as Part 1)</h3>
+<table>
+<tr><th>From</th><th>To</th></tr>
+<tr><td>Board <b>GPIO 5</b></td><td>2.2 k&Omega; &rarr; transistor <b>base</b></td></tr>
+<tr><td>Transistor <b>emitter</b></td><td>GND</td></tr>
+<tr><td>Transistor <b>collector</b></td><td>IR LED <b>short leg</b> (with two LEDs, both short legs here)</td></tr>
+<tr><td>IR LED <b>long leg</b></td><td>its own 100 &Omega; resistor &rarr; <b>3V3</b></td></tr>
+</table>
+<div class="box warn"><b>Never connect an IR LED straight to a GPIO pin.</b> Check the transistor's leg order in its datasheet (a 2N2222A with the flat face toward you, legs down, is E, B, C left to right; a PN2222A is reversed).</div>
+
+<h3>Power: battery, charger, switch</h3>
+<div class="flow">
+  <div class="b">Li-ion cell</div><div class="a">&harr;</div>
+  <div class="b">TP4056<br><span class="small">B+ / B&minus;</span></div><div class="a">&rarr;</div>
+  <div class="b">Rocker switch<br><span class="small">on OUT+</span></div><div class="a">&rarr;</div>
+  <div class="b">1N5819<br><span class="small">stripe to board</span></div><div class="a">&rarr;</div>
+  <div class="b">Board 5V pin</div>
+</div>
+<ol>
+<li>Battery <b>+</b> to TP4056 <b>B+</b>, battery <b>&minus;</b> to <b>B&minus;</b>. Check the polarity with a multimeter first.</li>
+<li>TP4056 <b>OUT+</b> to one side of the rocker switch. Other side of the switch to the 1N5819 (the <b>stripe</b> end toward the board), then to the board's <b>5V</b> pin.</li>
+<li>TP4056 <b>OUT&minus;</b> to the board's <b>GND</b> (the GND bar).</li>
+<li>Charge the battery from the TP4056's USB-C port. The board itself can still be plugged in by USB for programming.</li>
+</ol>
+<div class="box danger"><b>OUT+ is the battery voltage (3.0 to 4.2 V). Never connect it to the board's 3V3 pin.</b> Use the 5V pin as above. Use a protected charger board and a cell you trust, never short the battery, and never charge it unattended on a flammable surface.</div>
+
+<h3>Battery gauge</h3>
+<p>From the battery side of the rocker (before the diode) &rarr; <b>220 k&Omega;</b> &rarr; <b>GPIO 3</b> &rarr; <b>220 k&Omega;</b> &rarr; GND. The two equal resistors halve the voltage so the pin can read it. Keep the resistors high value: GPIO 3 is a strapping pin, so a low-value divider can stop the board starting.</p>
+<h3>OLED</h3>
+<p>VCC &rarr; 3V3, GND &rarr; GND, SDA &rarr; GPIO 43, SCL &rarr; GPIO 44. Mount it so the glass sits behind the window in the case.</p>
+</div>
+
+<!-- SOFTWARE + FLASH -->
+<div class="page">
+<h2>4. Check the hardware before closing the case</h2>
+<p>Never assume a part works because it is wired. Test in this order, with the case open.</p>
+<div class="step"><div class="num">1</div><div><b>Power by USB only</b> (battery disconnected). The board's lights come on and the OLED stays dark until the firmware is on. If the red light is off, unplug and look for a short.</div></div>
+<div class="step"><div class="num">2</div><div><b>Flash the firmware</b> (next section). The OLED should show the screen with "ready" on top, the fan / AC / light rows and the battery.</div></div>
+<div class="step"><div class="num">3</div><div><b>Keys and knob.</b> Press each key and turn the knob: the OLED and the web app's <b>Log</b> tab show each press. If a key does nothing, check that diode's direction.</div></div>
+<div class="step"><div class="num">4</div><div><b>IR LED.</b> Look at it through a phone camera while you press a fan key: you should see a faint purple flicker. Then aim it at the fan from 10&ndash;30 cm.</div></div>
+<div class="step"><div class="num">5</div><div><b>Battery last.</b> Switch the rocker on without USB: the board starts and the screen shows a battery percentage. Check the voltage at the TP4056 output with a multimeter before you trust the gauge.</div></div>
+
+<h2 style="margin-top:6mm">5. Install the software (Windows)</h2>
+<div class="step"><div class="num">1</div><div><b>Get the project.</b> On the GitHub page press <b>Code &rarr; Download ZIP</b> and unzip it, or run <code>git clone https://github.com/Naanthaa-Antha-Paiyan/remotwa.git</code>.</div></div>
+<div class="step"><div class="num">2</div><div><b>Arduino IDE 2</b> with the ESP32 board package, as in Part 1 (I used <b>esp32 by Espressif Systems</b>, version 4.0.0).</div></div>
+<div class="step"><div class="num">3</div><div><b>Install three libraries</b> in the Library Manager: <code>U8g2</code> (the OLED), <code>IRremoteESP8266</code> (version 2.9.0, the IR codes) and <code>NimBLE-Arduino</code> (version 2.6.0, Bluetooth).</div></div>
+<div class="step"><div class="num">4</div><div><b>Node.js 20 or newer</b> (the LTS version from <code>nodejs.org</code>). It runs the web app. You do not write any web code.</div></div>
+<div class="step"><div class="num">5</div><div><b>Chrome or Edge.</b> The web app uses Web Bluetooth, which Firefox and Safari do not have.</div></div>
+</div>
+
+<div class="page">
+<h2>6. Put your own IR codes in</h2>
+<p>The codes inside the firmware belong to <b>my</b> fan, light and Samsung AC. Capture yours with the Part 1 receiver sketch, then open <code>firmware/desk_controller/engine.h</code> and replace the numbers near the top:</p>
+<pre>const uint32_t kFanPower = 0xCF8976;                  <span class="c">// your fan On/Off</span>
+const uint32_t kFanSpeedCode[5] = {0xCFD12E, 0xCF09F6, 0xCF51AE, 0xCFC936, 0xCF11EE};
+const uint32_t kFanBoost = 0xCFF10E;
+const uint32_t kLightPower = 0x1FE807F, kLightTemp = 0x1FEFF00,
+               kLightUp = 0x1FE48B7, kLightDown = 0x1FE7887;</pre>
+<p>The AC uses the library's <code>IRSamsungAc</code> class (it sends the whole state). If your AC is another brand, use that brand's class from the IRremoteESP8266 library instead.</p>
+
+<h2 style="margin-top:6mm">7. Flash the firmware (USB, once)</h2>
+<div class="step"><div class="num">1</div><div>Open <code>firmware/desk_controller/desk_controller.ino</code> in Arduino IDE.</div></div>
+<div class="step"><div class="num">2</div><div><b>Tools:</b> Board <b>ESP32S3 Dev Module</b>, <b>USB CDC On Boot: Enabled</b>, Port = the board's COM port. Leave everything else at its default.</div></div>
+<div class="step"><div class="num">3</div><div>Press <b>Upload</b>. It takes a few minutes the first time. If it cannot connect, use download mode: hold <b>BOOT</b>, tap <b>RST</b>, release <b>BOOT</b>.</div></div>
+<div class="step"><div class="num">4</div><div>Optional self-test: open the Serial Monitor at <b>115200</b>, send <code>x</code>. It prints a list of PASS lines and ends with <b>selftest PASSED</b>.</div></div>
+<div class="box tip"><b>After this first time</b> you can update the firmware over Bluetooth from the web app (Device tab &rarr; Firmware update, using the <code>.bin</code> file in <code>firmware/releases/</code>). The USB cable is only needed again for recovery.</div>
+
+<h2 style="margin-top:6mm">8. Start the web app</h2>
+<div class="step"><div class="num">1</div><div>Double-click <code>start-remotwa.bat</code>. The first time it builds the app (a minute); after that it opens at once. Or, in a terminal in the <code>web</code> folder: <code>npm install</code> (first time), then <code>npm run dev</code>.</div></div>
+<div class="step"><div class="num">2</div><div>Open <code>http://localhost:5173</code> in <b>Chrome or Edge</b>, press <b>Connect</b> and pick <b>remotwa</b> in the list.</div></div>
+<div class="step"><div class="num">3</div><div>The first time, Windows asks for a <b>6-digit code</b>. It is shown on the board's OLED. Type it in. Next time it connects without asking.</div></div>
+<div class="step"><div class="num">4</div><div>On connect the app sets the board's clock from your computer.</div></div>
+</div>
+
+<!-- USING -->
+<div class="page">
+<h2>9. Set up your keys, knob and screen</h2>
+<h3>Keys &amp; knob tab</h3>
+<ul>
+<li>Click a key in the picture, then choose what a <b>short press</b> and a <b>hold</b> do: fan, AC and light actions, PC keyboard actions, widgets, or show a message.</li>
+<li>The knob can follow the last key you pressed (fan speed, AC temperature, light brightness), be locked to one device, or run its own actions such as volume.</li>
+<li>Your edits are shown in a bar at the bottom. Press <b>Apply to device</b> to write them to the board. They are kept when it is switched off. <b>Revert</b> undoes them.</li>
+<li>Export / Import saves your setup as a file. Passwords are not exported; type them again after importing.</li>
+</ul>
+<h3>Display tab</h3>
+<ul>
+<li><b>Simple mode:</b> pick a look (Factory, Overview, Big, Minimal, Name tag), change a few options and watch the preview. The screen on the board changes a moment later. Press <b>Save on device</b> to keep it.</li>
+<li><b>Advanced mode:</b> drag text, bars and boxes on a 128&times;64 canvas, with live values such as fan speed or battery %.</li>
+<li><b>Widgets</b> (clock and date, countdown timer, next prayer, connection, system info) can be brought up by a key. Animations can play as a screensaver.</li>
+</ul>
+<h3>Device tab</h3>
+<ul>
+<li>Change the Bluetooth name (1&ndash;16 characters). It takes effect after the board is switched off and on.</li>
+<li><b>Firmware update:</b> choose the <code>.bin</code> file, press <b>Install</b>, and keep the page open for about a minute. The board shows the progress and restarts.</li>
+</ul>
+
+<h2 style="margin-top:5mm">10. Use it as a PC keyboard</h2>
+<div class="step"><div class="num">1</div><div>Windows <b>Settings &rarr; Bluetooth &amp; devices &rarr; Add device &rarr; Bluetooth</b> and pick <b>remotwa</b>. It appears as a keyboard.</div></div>
+<div class="step"><div class="num">2</div><div>In the web app, give a key one of the <b>PC</b> actions: keyboard shortcut, media key, open app (it uses Windows search: Win key, type the name, Enter), type text, or type password (hidden).</div></div>
+<div class="step"><div class="num">3</div><div>Apply, then press the key with the PC in front of you. If the PC is not paired, the screen says "no PC paired".</div></div>
+<div class="box warn"><b>Type password</b> hides the text in the web app and never shows it on the screen, but it is stored on the board in plain form. Anyone who holds the board and a USB cable can read it. Use it for convenience passwords, not for anything important. Typing assumes a US keyboard layout.</div>
+</div>
+
+<!-- CASE -->
+<div class="page">
+<h2>11. The 3D-printed case</h2>
+<p>The case is a modified version of <b>"Macro Keyboard (9keys + 1knob)" by Newtle Kim</b> on MakerWorld. I stretched it to fit the OLED, a USB-C charger board and a battery, closed it with magnets instead of screws, and added windows for the IR LEDs and the rocker switch. The designer's license is personal use only, so the model files are <b>not</b> in the GitHub repository: download the original from MakerWorld and read <code>enclosure/README.md</code> in the repository for what I changed.</p>
+<ul>
+<li><b>Magnets:</b> 4 &times; 2 mm discs. Mark the top of a stacked pair with a marker so that facing magnets <b>attract</b> before you glue them. Test by holding the parts together before the glue sets.</li>
+<li><b>OLED:</b> it sits in a pocket cut into the lid. Measure your own module (thickness and where the screen area is) before printing.</li>
+<li><b>IR LED:</b> push it in from below until the lens is level, and glue it. Aim it at the fan, AC or light.</li>
+<li><b>Fit check first:</b> before a long print, check the board, USB-C connector, battery and wiring against the model. Cover plate-down on the bed, with supports only inside the OLED pocket.</li>
+</ul>
+<div class="box info">Check the battery fits with a few millimetres to spare under the key switches, and that nothing presses on the battery.</div>
+
+<h2 style="margin-top:6mm">12. Something not working? Check this first</h2>
+<table>
+<tr><th>Problem</th><th>Try this</th></tr>
+<tr><td>Red light on the board turns off, or the OLED goes dark, when I move it</td><td>A wire is touching something it should not (mine was a ground wire touching 3V3). Unplug, look closely at every wire and joint, and re-solder or insulate it.</td></tr>
+<tr><td>No COM port, or upload fails</td><td>Use a data USB-C cable. Close the Serial Monitor. Use download mode: hold BOOT, tap RST, release BOOT.</td></tr>
+<tr><td>A key does nothing</td><td>Check that key's diode: the black band toward the row wire. Check the key's leg to its column wire.</td></tr>
+<tr><td>The knob turns the wrong way</td><td>The firmware already treats clockwise as "up". If yours is reversed, swap the CLK and DT wires.</td></tr>
+<tr><td>The fan or AC ignores a key</td><td>Aim the IR LED at the device from 10&ndash;30 cm. Check it through a phone camera. Check you put your own codes in <code>engine.h</code>.</td></tr>
+<tr><td>The web app cannot find the board</td><td>Use Chrome or Edge. Make sure the board is on. Close other apps or tabs that hold the connection. Remove the board in Windows Bluetooth settings, switch it off and on, and press Connect again.</td></tr>
+<tr><td>Windows keeps asking for a code, or the keyboard does not type</td><td>Remove the board in Windows Bluetooth settings, switch it off and on, and pair again.</td></tr>
+<tr><td>Clock shows "~ approx."</td><td>The board lost power and only has an approximate saved time. Connect the web app: it sets the exact time.</td></tr>
+<tr><td>The battery percentage looks wrong</td><td>Measure the battery voltage with a multimeter and compare. A very low reading means the divider or a joint is wrong.</td></tr>
+</table>
+</div>
+
+<div class="page">
+<h2>13. Battery safety and leaving it on</h2>
+<ul>
+<li>Use a charger board <b>with a protection chip</b> and a cell from a trusted source. Check the polarity before connecting.</li>
+<li>Do not charge it unattended, on soft furniture, or while it is covered. If the cell gets hot, swells or smells, unplug it and stop using it.</li>
+<li>The board uses a little power even when idle. If you are away for days, switch the rocker off.</li>
+<li>Do not store a lithium cell fully empty for months.</li>
+<li>Never connect the battery to the board's 3V3 pin. Use only the 5V pin through the diode.</li>
+</ul>
+
+<h2 style="margin-top:6mm">What you've built</h2>
+<p>A wireless desk remote that talks infrared to your appliances and Bluetooth to your PC, with a screen, a knob and keys you can change from a web page. All the source is open: change the firmware, the web app or the case.</p>
+
+<div class="box tip"><b>Project page:</b> github.com/Naanthaa-Antha-Paiyan/remotwa<br>
+The repository has the firmware (<code>firmware/desk_controller</code>), the web app (<code>web</code>), the ready-to-install firmware file (<code>firmware/releases</code>), the wiring tables and protocol notes (<code>docs</code>), and the Part 1 guide (<code>guide</code>).</div>
+<div class="box warn"><b>Honest note:</b> some features, such as typing a password on a PC, the clock after a full power loss and animation playback, were still being tested on real hardware when this guide was written. If something behaves differently for you, please open an issue on the GitHub page.</div>
+</div>
+
+</body></html>

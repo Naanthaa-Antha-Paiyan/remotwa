@@ -1,0 +1,49 @@
+# Milestones and build log
+
+Moved here from the old README. Release files named `remotwa-0.x.y.bin` below were removed in 1.0.0 (they were superseded builds); only the latest is kept in `firmware/releases/`. Where an entry says "owner", it means the person who built this device.
+
+## Toolchain
+- Windows: no standalone arduino-cli, use the copy bundled with Arduino IDE 2: `C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe` (v1.6.0), esp32 core 4.0.0.
+- Board target: `esp32:esp32:esp32s3` (ESP32S3 Dev Module), option `CDCOnBoot=cdc`.
+- The board shows up as a COM port (VID 303A PID 1001); check with `arduino-cli board list` since the number can change.
+- Libraries: U8g2 2.36.19, IRremoteESP8266 2.9.0, NimBLE-Arduino 2.6.0.
+- If an upload fails: enter download mode (hold BOOT, tap RST, release BOOT).
+- The original factory firmware caused USB drop/reconnect cycles (about every 5 s). The cable, port and USB hardware were fine: stable in download mode and after flashing our sketch.
+- On-board LED is on GPIO 48.
+
+## Early phases
+- [x] Phase 1: toolchain, board detection, USB stability, upload, LED blink, serial output.
+- [x] Phase 2: IR receive (TSOP38238). Fan (NEC), Samsung AC (SAMSUNG_AC, full state) and slab light (NEC) captured: `docs/ir-captures.md`.
+- [~] Phase 3: transmitter works, fan boost confirmed on the real fan (`docs/phase3-transmitter.md`).
+- [x] Phase 5: nine keys. Diode matrix (rows GPIO 6 = top, 7 = bottom; columns GPIO 1, 2, 8, 9) + red key GPIO 13 + knob 10/11/12. All 9 keys and the knob were pressed against `firmware/m0_keymap_test`. Pin tables in older docs are obsolete: see `docs/key-map.md` (measured) and `docs/nine-key-wiring.md`.
+- [x] OLED SSD1306 128x64 on SDA 43 / SCL 44. Battery gauge on GPIO 3 (reads about 3.3 V, still to be checked against a multimeter).
+
+## Web-app project milestones
+- [~] M0: repo audit, key map (`docs/key-map.md`).
+- [~] M1: `firmware/desk_controller` (config.h data model, engine.h actions + IR queue, matrix keys, knob, room macro, 30 s display timeout). Flashed; serial-simulated test passed.
+- [~] M2: BLE GATT service (NimBLE-Arduino 2.6.0), versioned + CRC config codec, NVS persistence with safe fallback. Flashed; codec + NVS self-test passes on the board (serial `x`). Protocol in `docs/ble-protocol.md`, test in `docs/m2-ble-test.md`.
+- [~] M3: web app skeleton in `web/` (Vite 8 + React 19 + TypeScript + Zustand 5; vitest). `DeckClient` wraps GATT (connect via user gesture, reconnect with backoff, chunked config write, commands, events). Shows connection state, config, device state, live event log. Codec checked against the real firmware bytes; client tested against a fake GATT device.
+- [~] M4: key + knob editor (visual layout, per-key short/hold actions, macros, knob contexts, settings), device library (fan / AC / light / macro), diff view, Apply (write + save) / Revert, JSON import/export, reset to defaults.
+- [~] M5: live view. Keys light up while held on the device (amber once a long-press fires), the knob shows direction + net clicks, the last IR command sent is shown, optional "select the key I press" mode in the editor.
+- [~] M5b: UI/UX redesign. Minimal modern look with plain CSS variables (no UI library), automatic light/dark theme, sticky header with connection chip, tabs (Keys & knob, Macros, Settings, Device, Log), a sticky "unapplied changes" bar with Review / Revert / Apply, overflow menu for export/import/reset, empty state, responsive down to phone width, keyboard focus styles.
+- [~] M5c: Bluetooth keyboard (HID-over-GATT). Keys/macros/knob push can send PC shortcuts, media keys, "open app" (Win, type, Enter) and typed text. Config format 3 (8 text slots), firmware 0.3.1, web key editor with a shortcut builder. See `docs/pc-keyboard.md`. Pairing and typing on a real PC still to be tried by the owner.
+- [~] M6a: display engine. Scene JSON -> compact program, expression language, firmware renderer + validator, display characteristic (try / save / reset / capture), display settings (brightness, rotate 180) and a "Show message" key action. Config format 4, firmware 0.4.0. See `docs/display-format.md`.
+- [~] M6b: display editor in the Display tab. Simple mode (default): pick a look, change a few options. Advanced mode: canvas with drag / resize / nudge / undo / align / copy between pages, text with live-value chips, condition builder, page order and active-page badge, 5 starter templates, size meter and plain-language errors, try vs save vs revert, sample-value scenarios, real-screen capture, pixel drawings and image import, JSON view. See `docs/display-editor.md`.
+- [x] Knob override (config format 5): the knob can follow the last key, be locked to fan/AC/light, or run its own actions (e.g. volume). Keys are square, the knob is round.
+- [~] M6d: widgets (clock & date, countdown timer, next prayer, connection, system info) on a key. Firmware 0.6.0. See `docs/widgets.md`.
+- [~] M6c: animations (GIF or pictures -> 1-bit frames, stored on the board, play as screensaver or always). Firmware 0.5.0. See `docs/animations.md`.
+- [x] Fan on/off key (press = speed N, press again = off): confirmed on the real fan by the owner.
+- [x] Bluetooth firmware update (fw 0.8.0): confirmed working by the owner (percentage on the OLED, board restarted). Fw 0.8.1 fixed the firmware card not showing the version (the version and the ack were sent as two notifications and the first was lost). Details: `docs/firmware-update.md`.
+- [~] Safety (fw 0.7.0): pairing lock with a passkey on the OLED, configurable Bluetooth name. Hardware checklist for everything still untried: `docs/hardware-checklist.md`.
+- [~] M8 UI/UX pass: audit, undo/redo, confirmations, searchable pickers, theme toggle, accessibility, touch targets. Audit + manual test checklist: `docs/ui-audit.md`.
+- [~] Fw 0.9.0: "Type password" key action (hidden in the web app, never logged or exported), the board keeps its clock through restarts and shows an approximate saved time after a power loss, and Bluetooth commands are queued so the version + clock requests sent at connect no longer collide. Self-test 99 PASS, restart test passed. See `docs/widgets.md` and `docs/pc-keyboard.md`. Power-loss behaviour and typing a password on the PC are not yet tried by the owner.
+- [~] Fw 0.9.2: Factory look (and the board's built-in default screen): the "ready" / last-action status line on top, the fan/AC/light rows in the middle, the battery along the bottom. Overview look: the fan/AC/light rows on top, the battery at the bottom.
+- [~] Fw 0.9.3: "Show a message when a key is pressed" (the big banner flash) is off by default in every look, and the board's built-in screen has no banner pages (the status line on top still shows the last action). A scene already saved on the board is kept: pick the look again and Save on device, or reset the display, to use the new default.
+- [ ] M7 community packs (import Flipper animation packs, XBM, our own preset file). The Monaco code editor was dropped.
+- [ ] Parked, not planned yet: a Windows app that runs the Tapo plug/bulb actions and contains this web app as its configurator, with PC power control parked: `docs/parked-windows-app.md`.
+
+## Rename and 1.0.0
+- [x] Fw 1.0.0: the project is now called **remotwa** everywhere: Bluetooth name, OLED text, keyboard manufacturer string, firmware marker (`REMOTWA-FW:`), web app, file names, docs. The old name no longer appears in the repository or in the firmware binary. Config export files use the format name `remotwa-config` (files exported by older builds are not accepted). Windows may still list the board under its old Bluetooth name: remove that entry in Settings > Bluetooth & devices and pair again.
+
+## Serial test commands (115200)
+`k<0-8>` tap key, `h<0-8>` hold key (0-3 top row, 4-7 bottom row, 8 red), `l`/`r` knob left/right, `p` knob push, `s` status, `w` wake, `t` test screen, `x` self-test, `c` print the clock. Hold the red key at power-on for the hardware test screen.

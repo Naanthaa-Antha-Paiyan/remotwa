@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+# Enclosure model files belong to their designer (personal-use license): not redistributed here.
+enclosure/original/
+enclosure/magnet_version/
+enclosure/extended_version/
+enclosure/**/*.stl
+enclosure/**/*.3mf
+video-brief/

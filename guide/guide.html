@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Build a Universal IR Remote with ESP32 - Part 1</title>
+<style>
+@page { size: A4; margin: 14mm 15mm; }
+:root { --ink:#1b1f2a; --muted:#5b6475; --accent:#e8590c; --soft:#fff4ec; --line:#e3e6ec; --ok:#e6f6ec; --okline:#2f9e5a; --warn:#fff8dc; --warnline:#d9a400; --bad:#fdecec; --badline:#d64545; --code:#f3f5f9; }
+* { box-sizing:border-box; }
+body { font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; color:var(--ink); font-size:10.4pt; line-height:1.42; margin:0; }
+h1 { font-size:30pt; line-height:1.1; margin:0 0 6mm; }
+h2 { font-size:17pt; margin:0 0 3mm; padding-bottom:2mm; border-bottom:3px solid var(--accent); }
+h3 { font-size:12pt; margin:4mm 0 1.5mm; }
+p { margin:0 0 3mm; }
+.page { page-break-after:always; }
+.page:last-child { page-break-after:auto; }
+.cover { height:255mm; display:flex; flex-direction:column; justify-content:center; }
+.tag { display:inline-block; background:var(--accent); color:#fff; font-weight:700; padding:1.5mm 4mm; border-radius:20px; font-size:10pt; letter-spacing:.5px; margin-bottom:6mm; width:max-content; }
+.sub { font-size:14pt; color:var(--muted); margin-bottom:10mm; }
+.cover ul { font-size:12.5pt; padding-left:6mm; }
+.box { border-left:5px solid; border-radius:4px; padding:2.2mm 3.5mm; margin:2.5mm 0 3mm; font-size:9.8pt; }
+.tip { background:var(--ok); border-color:var(--okline); }
+.warn { background:var(--warn); border-color:var(--warnline); }
+.danger { background:var(--bad); border-color:var(--badline); }
+.info { background:var(--soft); border-color:var(--accent); }
+table { border-collapse:collapse; width:100%; margin:2mm 0 3mm; font-size:9.6pt; }
+th,td { border:1px solid var(--line); padding:1.4mm 2.6mm; text-align:left; vertical-align:top; }
+th { background:#f6f7fa; }
+code, pre { font-family: Consolas, Menlo, "Courier New", monospace; }
+code { background:var(--code); padding:0 1.5mm; border-radius:3px; font-size:10pt; }
+pre { background:#1e2330; color:#e8ecf4; padding:4mm; border-radius:6px; font-size:8.3pt; line-height:1.35; white-space:pre-wrap; margin:2mm 0 4mm; }
+pre .c { color:#8da0c0; }
+ol, ul { margin:0 0 3mm; padding-left:6.5mm; }
+li { margin-bottom:1.5mm; }
+.step { display:flex; gap:4mm; align-items:flex-start; margin-bottom:2.5mm; }
+.num { flex:0 0 8mm; height:8mm; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; text-align:center; line-height:8mm; font-size:10.5pt; }
+.step div:last-child { flex:1; }
+.flow { display:flex; align-items:center; justify-content:space-between; gap:2mm; margin:4mm 0; }
+.flow div.b { flex:1; text-align:center; background:var(--soft); border:2px solid var(--accent); border-radius:8px; padding:3mm 1mm; font-weight:600; font-size:9.5pt; }
+.flow div.a { font-size:16pt; color:var(--accent); }
+.small { font-size:9.5pt; color:var(--muted); }
+svg { max-width:100%; }
+.two { display:flex; gap:5mm; } .two > div { flex:1; }
+.teaser { background:linear-gradient(135deg,#1b1f2a,#2d3550); color:#fff; border-radius:12px; padding:8mm; }
+.teaser h2 { border-color:var(--accent); color:#fff; }
+.teaser li { margin-bottom:2.5mm; }
+</style></head><body>
+
+<!-- ============ COVER ============ -->
+<div class="page cover">
+  <div class="tag">PART 1 &middot; BEGINNER FRIENDLY</div>
+  <h1>One Remote for<br>Everything</h1>
+  <div class="sub">Build your own universal IR remote with an ESP32-S3 &mdash; learn your remotes' signals, then send them yourself. Works on Windows, no coding experience needed.</div>
+  <ul>
+    <li>What you need (parts list)</li>
+    <li>Set up the software on Windows</li>
+    <li>Read the signal from any IR remote</li>
+    <li>Send it back with your own button</li>
+    <li>Add 4 buttons and a rotary knob</li>
+    <li>Fixes for common problems</li>
+    <li>Sneak peek: Part 2</li>
+  </ul>
+  <p class="small" style="margin-top:12mm">Everything here is low-voltage (a USB cable powers it). No mains wiring, no soldering needed for Part 1.</p>
+</div>
+
+<!-- ============ HOW IT WORKS + PARTS ============ -->
+<div class="page">
+<h2>1. How it works (in 30 seconds)</h2>
+<p>Your TV, AC or fan remote just blinks an invisible infrared (IR) light in a pattern. Each button has its own pattern, called a <b>code</b>. We do two things:</p>
+<div class="step"><div class="num">1</div><div><b>Listen.</b> An IR sensor feeds the ESP32 board. Press a button on your old remote and the board prints that button's code on your computer.</div></div>
+<div class="step"><div class="num">2</div><div><b>Speak.</b> We give the board an IR LED. When you press our own button, the board blinks the LED in the same pattern, and your fan, AC or light thinks the real remote was pressed.</div></div>
+<div class="flow">
+  <div class="b">Old remote</div><div class="a">&rarr;</div>
+  <div class="b">IR sensor</div><div class="a">&rarr;</div>
+  <div class="b">ESP32 board<br><span class="small">(learns the code)</span></div><div class="a">&rarr;</div>
+  <div class="b">Transistor + IR LED</div><div class="a">&rarr;</div>
+  <div class="b">Fan / AC / Light</div>
+</div>
+
+<h2 style="margin-top:7mm">2. Parts you need</h2>
+<table>
+<tr><th>Part</th><th>Qty</th><th>What it does</th></tr>
+<tr><td><b>ESP32-S3 SuperMini</b> board</td><td>1</td><td>The brain. Has USB-C and Wi-Fi/Bluetooth (we use Wi-Fi in a later phase).</td></tr>
+<tr><td>USB-C cable that carries <b>data</b></td><td>1</td><td>Some cables only charge. If your computer doesn't see the board, try another cable.</td></tr>
+<tr><td>Breadboard + jumper wires</td><td>1 set</td><td>Lets you connect parts without soldering.</td></tr>
+<tr><td><b>TSOP38238</b> IR receiver (38 kHz)</td><td>1</td><td>The "ear". Reads signals from remotes.</td></tr>
+<tr><td><b>IR LED</b>, 5 mm (940 nm is the usual type)</td><td>2+</td><td>The "mouth". Buy spares: one of mine was dead on arrival.</td></tr>
+<tr><td><b>2N2222A</b> transistor</td><td>1</td><td>Switches the LED. <b>Never connect the IR LED straight to a board pin</b> &mdash; it can't supply enough current.</td></tr>
+<tr><td>Resistor <b>2.2 k&Omega;</b></td><td>1</td><td>Protects the transistor's input.</td></tr>
+<tr><td>Resistor <b>100 &Omega;</b></td><td>1</td><td>Protects the LED.</td></tr>
+<tr><td>Tactile push buttons (I used 12&times;12 mm)</td><td>4</td><td>Your controller's buttons.</td></tr>
+<tr><td>KY-040 rotary encoder (the knob)</td><td>1</td><td>Optional in Part 1: turn for temperature / speed / brightness.</td></tr>
+</table>
+<div class="box info"><b>Tools:</b> a computer with a USB port, a phone camera (it can see IR light as a faint purple flicker &mdash; handy for checking the LED). No soldering iron needed for this part.</div>
+</div>
+
+<!-- ============ SOFTWARE SETUP ============ -->
+<div class="page">
+<h2>3. Set up the software (Windows)</h2>
+<div class="step"><div class="num">1</div><div><b>Install Arduino IDE 2</b> (free). Download it from <code>arduino.cc/en/software</code>, run the installer, accept the defaults. If Windows asks to install USB drivers, click <b>Install</b>.</div></div>
+<div class="step"><div class="num">2</div><div><b>Tell it where to find ESP32 boards.</b> Open <b>File &rarr; Preferences</b>. In <b>Additional boards manager URLs</b> paste this line, then click OK:
+<pre>https://espressif.github.io/arduino-esp32/package_esp32_index.json</pre></div></div>
+<div class="step"><div class="num">3</div><div><b>Install the ESP32 boards.</b> Click the Boards Manager icon on the left (or <b>Tools &rarr; Board &rarr; Boards Manager</b>), search <code>esp32</code>, find <b>"esp32 by Espressif Systems"</b>, click <b>Install</b>. It is a big download, so give it a few minutes.</div></div>
+<div class="step"><div class="num">4</div><div><b>Install the IR library.</b> Open the Library Manager icon, search <code>IRremoteESP8266</code> and click <b>Install</b>. (I used version 2.9.0.)</div></div>
+<div class="step"><div class="num">5</div><div><b>Choose your board.</b> Plug the board in with the USB-C cable. In <b>Tools</b> set:
+<table>
+<tr><th>Setting</th><th>Choose</th></tr>
+<tr><td>Board</td><td><b>ESP32S3 Dev Module</b> (under "esp32")</td></tr>
+<tr><td>USB CDC On Boot</td><td><b>Enabled</b> &nbsp;<span class="small">(important: this is what lets the Serial Monitor work)</span></td></tr>
+<tr><td>Port</td><td>the new <b>COM</b> number that appears when you plug in (for example COM5)</td></tr>
+</table></div></div>
+<div class="box warn"><b>Don't see a COM port?</b> Check the cable carries data, then <b>put the board in download mode</b>: hold the <b>BOOT</b> button, tap <b>RST</b>, then let go of BOOT. Brand-new boards often restart over and over until you upload your first sketch, so this is normal.</div>
+
+<h3>Test that everything works (30 seconds)</h3>
+<p>Open <b>File &rarr; Examples &rarr; 01.Basics &rarr; Blink</b>. Change <code>LED_BUILTIN</code> to <code>48</code> (the SuperMini's on-board LED pin) and click the <b>Upload</b> arrow (&rarr;). When it says "Done uploading" and the little LED blinks, your setup is perfect.</div>
+
+<!-- ============ READ THE SIGNAL ============ -->
+<div class="page">
+<h2>4. Read the signal from your remote</h2>
+<h3>Wire the IR sensor</h3>
+<p>Hold the TSOP38238 with its <b>rounded dome facing you, legs pointing down</b>. The legs from left to right are:</p>
+<table>
+<tr><th>Sensor leg</th><th>Connect to</th></tr>
+<tr><td>1 &mdash; OUT</td><td>board pin <b>GPIO 4</b></td></tr>
+<tr><td>2 &mdash; GND</td><td>board pin <b>GND</b></td></tr>
+<tr><td>3 &mdash; VCC</td><td>board pin <b>3V3</b> (not 5V!)</td></tr>
+</table>
+<div class="box danger"><b>Unplug USB while wiring.</b> Check your sensor's datasheet: different IR sensors have different leg orders, and wrong power can ruin it.</div>
+<h3>Upload the receiver sketch</h3>
+<p>Create a new sketch (<b>File &rarr; New Sketch</b>), delete everything in it, paste this, then click Upload.</p>
+<pre>#include &lt;Arduino.h&gt;
+#include &lt;IRremoteESP8266.h&gt;
+#include &lt;IRrecv.h&gt;
+#include &lt;IRutils.h&gt;
+
+const uint16_t kRecvPin = 4;               <span class="c">// sensor OUT pin goes to GPIO 4</span>
+IRrecv irrecv(kRecvPin, 1024, 50, true);   <span class="c">// big buffer: AC remotes send long messages</span>
+decode_results results;
+
+void setup() {
+  Serial.begin(115200);
+  delay(1500);
+  Serial.println("Ready. Point a remote at the sensor and press a button...");
+  irrecv.enableIRIn();
+}
+
+void loop() {
+  if (irrecv.decode(&amp;results)) {
+    Serial.println("-------------------------");
+    Serial.print(resultToHumanReadableBasic(&amp;results));
+    Serial.println(resultToSourceCode(&amp;results));
+    irrecv.resume();
+  }
+}</pre>
+</div>
+
+<div class="page">
+<h3>Read it</h3>
+<div class="step"><div class="num">1</div><div>Open <b>Tools &rarr; Serial Monitor</b> and set the speed (bottom right) to <b>115200 baud</b>.</div></div>
+<div class="step"><div class="num">2</div><div>Point your remote at the sensor from about <b>10&ndash;30 cm</b> and press one button. Don't hold it right against the sensor: it gets blinded.</div></div>
+<div class="step"><div class="num">3</div><div>You'll see lines like <code>Encoding : NEC</code> and <code>Code : 0xCF8976 (32 Bits)</code>. That number is the button's code. Write down each button's code next to its name.</div></div>
+<h3>How to read the result</h3>
+<table>
+<tr><th>You see</th><th>It means</th></tr>
+<tr><td><b>Encoding: NEC</b> (or Sony, RC5, ...)</td><td>The "language" the remote uses. Fans, lights and TVs often use <b>NEC</b>. You'll need this name when sending.</td></tr>
+<tr><td><b>Code: 0x...</b></td><td>The button's code. Each button has a different one.</td></tr>
+<tr><td><b>A very long message</b> (for example SAMSUNG_AC)</td><td>Most <b>air conditioner</b> remotes send the <i>whole</i> state (power, mode, temperature, fan) in every press. The library has a ready-made helper for each AC brand, so you don't copy a code, you tell it the settings.</td></tr>
+<tr><td><b>UNKNOWN</b> or random numbers</td><td>Move the remote a little farther away and try again.</td></tr>
+</table>
+<div class="box tip"><b>Tip:</b> My fan's codes are all different numbers but start the same way. Capture a few, you'll spot the pattern. The codes in this guide belong to <b>my</b> devices: yours will be different, so always capture your own.</div>
+<div class="box warn"><b>Only one program can read the board at a time.</b> Close the Serial Monitor before uploading a new sketch if you see "port busy".</div>
+
+</div>
+
+<div class="page">
+<h2>5. Send the signal back</h2>
+<h3>Wire the IR LED (this is the important part)</h3>
+<p>The LED needs more current than a board pin can safely give, so a <b>transistor</b> acts as an electronic switch: a tiny signal from the board turns a bigger current on and off.</p>
+<svg viewBox="0 0 560 330" width="100%" role="img" aria-label="Transmitter circuit">
+ <style>text{font:13px Segoe UI,Arial,sans-serif;fill:#1b1f2a} .w{stroke:#1b1f2a;stroke-width:2.2;fill:none} .bx{fill:#fff4ec;stroke:#e8590c;stroke-width:2.2} .s{font-size:11.5px;fill:#5b6475}</style>
+ <text x="253" y="18" font-weight="700">3V3 (board pin)</text>
+ <line class="w" x1="300" y1="26" x2="300" y2="58"/>
+ <rect class="bx" x="280" y="58" width="40" height="62" rx="4"/><text x="330" y="94">100 &#937; resistor</text>
+ <line class="w" x1="300" y1="120" x2="300" y2="140"/>
+ <polygon points="282,140 318,140 300,172" fill="#fff" stroke="#1b1f2a" stroke-width="2.2"/>
+ <line class="w" x1="280" y1="172" x2="320" y2="172"/>
+ <text x="332" y="150">IR LED</text><text x="332" y="166" class="s">long leg (+) on top, short leg (&#8211;) below</text>
+ <line class="w" x1="300" y1="172" x2="300" y2="214"/>
+ <rect class="bx" x="250" y="214" width="100" height="78" rx="6"/>
+ <text x="272" y="254" font-weight="700">2N2222A</text>
+ <text x="357" y="226" class="s">C (collector)</text>
+ <text x="357" y="288" class="s">E (emitter)</text>
+ <line class="w" x1="300" y1="292" x2="300" y2="312"/><line class="w" x1="282" y1="312" x2="318" y2="312"/><line class="w" x1="288" y1="318" x2="312" y2="318"/>
+ <text x="327" y="316">GND</text>
+ <line class="w" x1="250" y1="252" x2="214" y2="252"/>
+ <rect class="bx" x="154" y="238" width="60" height="28" rx="4"/><text x="161" y="257">2.2 k&#937;</text>
+ <line class="w" x1="154" y1="252" x2="96" y2="252"/>
+ <text x="14" y="257" font-weight="700">GPIO 5</text><text x="222" y="236" class="s">B (base)</text>
+</svg>
+<table>
+<tr><th>From</th><th>To</th></tr>
+<tr><td>Board <b>GPIO 5</b></td><td>2.2 k&Omega; resistor &rarr; transistor <b>base (B)</b></td></tr>
+<tr><td>Transistor <b>emitter (E)</b></td><td>board <b>GND</b></td></tr>
+<tr><td>Transistor <b>collector (C)</b></td><td>IR LED <b>short leg</b></td></tr>
+<tr><td>IR LED <b>long leg</b></td><td>100 &Omega; resistor &rarr; board <b>3V3</b></td></tr>
+</table>
+<div class="box warn"><b>Which leg is which on the transistor?</b> Hold a 2N2222A with the <b>flat face toward you, legs down</b>: on mine the legs are <b>E, B, C</b> from left to right. Some brands (for example the PN2222A) are reversed, so check <i>your</i> part's datasheet.</div>
+</div>
+
+<div class="page">
+<h3>Upload the one-button sender</h3>
+<p>Add a push button: one leg to <b>GPIO 6</b>, the diagonally opposite leg to <b>GND</b> (no resistor needed; the board has one built in).</p>
+<pre>#include &lt;Arduino.h&gt;
+#include &lt;IRremoteESP8266.h&gt;
+#include &lt;IRsend.h&gt;
+
+const int kButtonPin = 6;                  <span class="c">// button between GPIO 6 and GND</span>
+const uint16_t kIrLedPin = 5;              <span class="c">// GPIO 5 drives the transistor</span>
+const uint32_t kMyCode = 0xCF8976;         <span class="c">// &lt;-- paste YOUR code here (from the receiver step)</span>
+
+IRsend irsend(kIrLedPin);
+
+void setup() {
+  pinMode(kButtonPin, INPUT_PULLUP);       <span class="c">// button pressed = LOW</span>
+  irsend.begin();
+}
+
+void loop() {
+  if (digitalRead(kButtonPin) == LOW) {    <span class="c">// button pressed</span>
+    irsend.sendNEC(kMyCode, 32);           <span class="c">// send the code (NEC protocol, 32 bits)</span>
+    delay(400);                            <span class="c">// wait so one press = one send</span>
+  }
+}</pre>
+<div class="step"><div class="num">1</div><div>Replace <code>0xCF8976</code> with the code you captured. If your remote used a different language than NEC, use the matching function (for example <code>sendSony</code>) &mdash; the library's examples show all of them.</div></div>
+<div class="step"><div class="num">2</div><div>Upload, then point the LED at your device from <b>10&ndash;30 cm</b> and press the button. 🎉</div></div>
+<div class="box tip"><b>Is the LED even working?</b> Look at it through your <b>phone's camera</b> while you press the button: you should see a faint flicker. The naked eye sees nothing (that's the point of IR).</div>
+<div class="box warn"><b>Air conditioners</b> are different: they need the full state sent, not one code. Use the library's AC classes (for example <code>IRSamsungAc</code>, in the <code>IRremoteESP8266</code> examples under <i>IRsendDemo</i> / <i>IRMQTTServer</i>). Always test with the real AC before trusting it.</div>
+
+</div>
+
+<div class="page">
+<h2>6. Four buttons and a rotary knob</h2>
+<p>Add three more buttons and the knob. Every button works the same way: one leg to the GPIO, the opposite leg to GND.</p>
+<table>
+<tr><th>Part</th><th>Board pin</th><th>What I made it do</th></tr>
+<tr><td>Button 1</td><td>GPIO 6</td><td>Fan on/off</td></tr>
+<tr><td>Button 2</td><td>GPIO 7</td><td>AC on/off (27&deg;C)</td></tr>
+<tr><td>Button 3</td><td>GPIO 8</td><td>Light on/off</td></tr>
+<tr><td>Button 4</td><td>GPIO 9</td><td>"I'm home": fan speed 2 + AC on. Hold = turn off.</td></tr>
+<tr><td>Knob pin CLK</td><td>GPIO 10</td><td rowspan="2">Turn = changes whatever you pressed last (fan speed, AC temp, light brightness)</td></tr>
+<tr><td>Knob pin DT</td><td>GPIO 11</td></tr>
+<tr><td>Knob pin SW</td><td>GPIO 12</td><td>Push = boost (fan), swing (AC), colour temperature (light)</td></tr>
+<tr><td>Knob pin +</td><td><b>3V3</b></td><td><b>Use 3V3, not 5V</b>, or you'd feed 5V into the board's pins.</td></tr>
+<tr><td>Knob pin GND</td><td>GND</td><td></td></tr>
+</table>
+<p>The full controller sketch is longer, so I'm sharing it as a file: <b>[ADD YOUR DOWNLOAD LINK HERE]</b>. Open it in Arduino IDE, put in <b>your own</b> codes from step 4, and upload it the same way.</p>
+</div>
+
+<!-- ============ TROUBLESHOOTING ============ -->
+<div class="page">
+<h2>7. Something not working? Check this first</h2>
+<table>
+<tr><th>Problem</th><th>Try this</th></tr>
+<tr><td>No COM port appears</td><td>Use a different USB-C cable (data, not charge-only). Try download mode: hold <b>BOOT</b>, tap <b>RST</b>, release <b>BOOT</b>.</td></tr>
+<tr><td>Upload fails</td><td>Close the Serial Monitor, then retry. If it still fails, use download mode (above).</td></tr>
+<tr><td>Serial Monitor shows nothing</td><td>Make sure <b>USB CDC On Boot</b> is <b>Enabled</b> and the speed is <b>115200</b>.</td></tr>
+<tr><td>Receiver prints nothing</td><td>Check the sensor legs: OUT &rarr; GPIO 4, GND &rarr; GND, VCC &rarr; 3V3. Hold the remote 10&ndash;30 cm away, not touching.</td></tr>
+<tr><td>Phone camera sees no flicker from my LED</td><td>Check the LED direction (long leg to the resistor side), the transistor legs, and that the transistor <b>emitter</b> really reaches GND. Make sure every wire is pushed fully into the breadboard.</td></tr>
+<tr><td>Everything worked yesterday, now it doesn't</td><td>Loose wires. Press every leg and jumper in firmly, then re-upload. Soldering the board's pins fixes this for good (I'm doing that for Part 2).</td></tr>
+<tr><td>Some breadboard rows don't connect</td><td>On many breadboards the <b>power/ground rail is split in the middle</b>. Add a jumper across the gap or use the other half.</td></tr>
+<tr><td>Device ignores my LED</td><td>Move closer (10&ndash;30 cm) and aim the LED at the device's small IR window. Make sure the code is the exact one you captured.</td></tr>
+</table>
+<div class="box danger"><b>Safety checklist</b>
+<ul style="margin:1mm 0 0">
+<li>Never connect an IR LED straight to a GPIO pin: always use the transistor.</li>
+<li>Use <b>3V3</b> for the sensor and the knob. Only use 5V where a part's datasheet says so.</li>
+<li>Do not connect a battery until the USB version works.</li>
+<li>Unplug USB before changing wires.</li>
+</ul></div>
+
+<h2 style="margin-top:6mm">What you've built</h2>
+<p>You can now <b>learn</b> any IR remote and <b>replay</b> it from your own buttons. That's the same trick a universal remote or smart-home IR hub uses.</p>
+</div>
+
+<!-- ============ PART 2 TEASER ============ -->
+<div class="page">
+<div class="teaser">
+<div class="tag">COMING NEXT</div>
+<h2>Part 2: the finished desk console</h2>
+<p>Right now it's a breadboard full of wires. In Part 2 it becomes a real desk gadget:</p>
+<ul>
+<li><b>Mechanical keyboard switches</b> for the buttons: satisfying clicks instead of tiny plastic taps.</li>
+<li>A <b>3D-printed case</b> that holds the board, the knob and the switches, with a window for the IR LED.</li>
+<li>A <b>rechargeable battery</b>, so there's no cable: it goes fully wireless and sits on your desk.</li>
+<li>Soldered connections: no more loose wires.</li>
+</ul>
+<p style="margin-top:6mm"><b>Follow for Part 2</b> &mdash; one console on the desk, no more hunting for three remotes.</p>
+</div>
+</div>
+
+</body></html>
