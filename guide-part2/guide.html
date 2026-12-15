@@ -101,11 +101,11 @@ svg { max-width:100%; }
 <tr><td><b>ESP32-S3 SuperMini</b></td><td>1</td><td>The same board as Part 1. Solder the pin strips (or wires) properly this time.</td></tr>
 <tr><td>Mechanical keyboard switches + keycaps</td><td>9</td><td>8 white keys + 1 big black key (the hero key).</td></tr>
 <tr><td><b>1N4148</b> diodes</td><td>8</td><td>One per white key (this is what lets 8 keys share 6 pins).</td></tr>
-<tr><td><b>KY-040</b> rotary encoder (knob)</td><td>1</td><td>With a push switch.</td></tr>
+<tr><td><b>EC11H</b> rotary encoder (knob)</td><td>1</td><td>With a push switch. A bare encoder: no 3V3 wire needed. (A KY-040 module also works; it needs its + pin on 3V3.)</td></tr>
 <tr><td><b>SSD1306</b> OLED, 128&times;64, I2C (4 pins)</td><td>1</td><td>0.96&Prime;. I2C address 0x3C.</td></tr>
 <tr><td>IR LED 5 mm, 940 nm</td><td>2+</td><td>One or two in the case, plus spares (one of mine was dead).</td></tr>
 <tr><td><b>2N2222A</b> transistor</td><td>1</td><td>Switches the IR LED. Check your part's leg order.</td></tr>
-<tr><td>Resistors: <b>2.2 k&Omega;</b> (1), <b>100 &Omega;</b> (1 per LED), <b>220 k&Omega;</b> (2)</td><td>&mdash;</td><td>The 220 k&Omega; pair is the battery gauge divider.</td></tr>
+<tr><td>Resistors: <b>2.2 k&Omega;</b> (1), <b>100 &Omega;</b> (1 per LED), <b>100 k&Omega;</b> (2)</td><td>&mdash;</td><td>The two equal 100 k&Omega; resistors are the battery gauge divider (220 k&Omega; also works).</td></tr>
 <tr><td><b>TP4056</b> USB-C charger board <b>with protection</b></td><td>1</td><td>Get the version with the extra protection chip (the one with 6 pads: B+, B&minus;, OUT+, OUT&minus;).</td></tr>
 <tr><td>Li-ion / LiPo cell, single cell, 3.7 V</td><td>1</td><td>About 52 &times; 34 &times; 6.5 mm fits the case. Check polarity before connecting.</td></tr>
 <tr><td>Rocker switch (KCD11)</td><td>1</td><td>The power switch.</td></tr>
@@ -127,10 +127,10 @@ svg { max-width:100%; }
 <tr><td>Matrix row BOTTOM</td><td><b>GPIO 7</b></td><td>Bottom row of 4 keys</td></tr>
 <tr><td>Matrix columns, left to right</td><td><b>GPIO 1, 2, 8, 9</b></td><td>Key leg that is not on a diode</td></tr>
 <tr><td>Hero key (the big key)</td><td><b>GPIO 13</b></td><td>Other leg to GND</td></tr>
-<tr><td>Knob CLK / DT / SW</td><td><b>GPIO 10 / 11 / 12</b></td><td>Knob + to <b>3V3</b>, GND to GND</td></tr>
+<tr><td>Knob CLK / DT / SW</td><td><b>GPIO 10 / 11 / 12</b></td><td>EC11H: middle pin of the three to GND, and one push-switch leg to GND (no 3V3: the board's internal pull-ups are used)</td></tr>
 <tr><td>IR LED driver</td><td><b>GPIO 5</b></td><td>GPIO 5 &rarr; 2.2 k&Omega; &rarr; 2N2222A base</td></tr>
 <tr><td>OLED SDA / SCL</td><td><b>GPIO 43 / 44</b></td><td>VCC to 3V3, GND to GND</td></tr>
-<tr><td>Battery gauge</td><td><b>GPIO 3</b></td><td>Middle of the 2 &times; 220 k&Omega; divider</td></tr>
+<tr><td>Battery gauge</td><td><b>GPIO 3</b></td><td>Middle of the 2 &times; 100 k&Omega; divider</td></tr>
 <tr><td>GPIO 4</td><td>not used</td><td>Free (reserved)</td></tr>
 </table>
 
@@ -158,7 +158,7 @@ svg { max-width:100%; }
 <p>Run one wire from the board's <b>3V3</b> pin to a small 3V3 bar, and one from <b>GND</b> to a GND bar, then connect to the bars:</p>
 <table>
 <tr><th>3V3 bar</th><th>GND bar</th></tr>
-<tr><td>OLED VCC, knob +, the IR LED resistor(s)</td><td>OLED GND, knob GND, hero key, transistor emitter, battery gauge divider, TP4056 OUT&minus;</td></tr>
+<tr><td>OLED VCC, the IR LED resistor(s)</td><td>OLED GND, knob GND, hero key, transistor emitter, battery gauge divider, TP4056 OUT&minus;</td></tr>
 </table>
 
 <h3>IR LED (same circuit as Part 1)</h3>
@@ -188,7 +188,7 @@ svg { max-width:100%; }
 <div class="box danger"><b>OUT+ is the battery voltage (3.0 to 4.2 V). Never connect it to the board's 3V3 pin.</b> Use the 5V pin as above. Use a protected charger board and a cell you trust, never short the battery, and never charge it unattended on a flammable surface.</div>
 
 <h3>Battery gauge</h3>
-<p>From the battery side of the rocker (before the diode) &rarr; <b>220 k&Omega;</b> &rarr; <b>GPIO 3</b> &rarr; <b>220 k&Omega;</b> &rarr; GND. The two equal resistors halve the voltage so the pin can read it. Keep the resistors high value: GPIO 3 is a strapping pin, so a low-value divider can stop the board starting.</p>
+<p>From the battery side of the rocker (before the diode) &rarr; <b>100 k&Omega;</b> &rarr; <b>GPIO 3</b> &rarr; <b>100 k&Omega;</b> &rarr; GND. The two equal resistors halve the voltage so the pin can read it. Keep the resistors high value: GPIO 3 is a strapping pin, so a low-value divider can stop the board starting.</p>
 <h3>OLED</h3>
 <p>VCC &rarr; 3V3, GND &rarr; GND, SDA &rarr; GPIO 43, SCL &rarr; GPIO 44. Mount it so the glass sits behind the window in the case.</p>
 </div>

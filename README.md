@@ -11,7 +11,7 @@ This is the follow-up to the Part 1 breadboard prototype (`guide/`). The Part 2 
 - **IR transmitter** (IR LED through a 2N2222A transistor): fan, Samsung AC, slab light. The board tracks the assumed state because IR is one-way.
 - **Bluetooth keyboard**: PC shortcuts, media keys, open an app, type text, type a hidden password.
 - **0.96" OLED (128x64)** with a layout editor, looks, clock, timer, prayer times, animations.
-- **Web configurator** (Web Bluetooth): edit keys and knob, change the screen, rename the device, update the firmware over Bluetooth, see live key presses.
+- **Web configurator** (WebHID, over the keyboard's own Bluetooth connection; also hosted by the Windows tray app): edit keys and knob, change the screen, rename the device, update the firmware over Bluetooth, see live key presses.
 - **Battery powered** (single Li-ion cell through a TP4056 charger board) with a battery gauge on the screen.
 - **Pairing lock**: a passkey is shown on the OLED when a new device connects.
 
@@ -50,7 +50,7 @@ This is the follow-up to the Part 1 breadboard prototype (`guide/`). The Part 2 
 The codes in `docs/ir-captures.md` are from the builder's own fan (NEC), slab light (NEC) and Samsung AC. Yours will differ. Capture your own with the receiver sketch from the Part 1 guide, then replace the constants at the top of `firmware/desk_controller/engine.h` (`kFanPower`, `kFanSpeedCode`, `kFanBoost`, `kLightPower`, ...) and upload again. The AC uses the `IRSamsungAc` class; for another AC brand, use the matching class from the IRremoteESP8266 library.
 
 ## Hardware notes
-- ESP32-S3 SuperMini, 8 keys in a 2x4 diode matrix (1N4148), a big key and a KY-040 knob direct on GPIOs, SSD1306 OLED on I2C (SDA 43, SCL 44), IR LED on GPIO 5, battery gauge divider on GPIO 3. Full table: [`docs/key-map.md`](docs/key-map.md) and [`docs/nine-key-wiring.md`](docs/nine-key-wiring.md).
+- ESP32-S3 SuperMini, 8 keys in a 2x4 diode matrix (1N4148), a big key and an EC11H knob direct on GPIOs, SSD1306 OLED on I2C (SDA 43, SCL 44), IR LED on GPIO 5, battery gauge divider on GPIO 3. Full table: [`docs/key-map.md`](docs/key-map.md) and [`docs/nine-key-wiring.md`](docs/nine-key-wiring.md).
 - Things not yet confirmed on real hardware are listed in [`docs/hardware-checklist.md`](docs/hardware-checklist.md).
 - The IR link is one-way, so the displayed fan/AC/light state is the controller's best guess.
 
