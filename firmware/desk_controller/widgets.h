@@ -112,6 +112,7 @@ namespace Data {
 struct Pc { bool have; uint8_t cpu, ram, disk, gpu; uint32_t at; };
 struct Yt { bool have; uint8_t flags; uint32_t subs, views, likes; char title[33]; uint32_t at; };
 static Pc pc = {}; static Yt yt = {};
+static uint32_t ytPendingSubs = 0; static uint32_t ytRejected = 0;      // a sudden jump in subscribers is held back until a second frame says the same; ytRejected counts frames thrown away
 const uint32_t kPcFreshMs = 15000UL, kYtOldMs = 3600000UL;
 inline uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 /** Returns true when the frame was understood and stored. `at` is millis() now. */
@@ -119,9 +120,13 @@ inline bool apply(const uint8_t* p, size_t n, uint32_t at) {
   if (n < 1) return false;
   if (p[0] == 1) { if (n < 5) return false; pc.cpu = p[1]; pc.ram = p[2]; pc.disk = p[3]; pc.gpu = p[4]; pc.have = true; pc.at = at; return true; }
   if (p[0] == 2) {
-    if (n < 15) return false;
-    yt.flags = p[1]; yt.subs = le32(p + 2); yt.views = le32(p + 6); yt.likes = le32(p + 10);
-    size_t tl = p[14]; if (tl > n - 15) tl = n - 15; if (tl > 32) tl = 32;
+    if (n < 15) { ytRejected++; return false; }
+    size_t tl = p[14];
+    if (p[1] > 7 || tl > 32 || n != 15 + tl) { ytRejected++; return false; }           // a damaged frame: wrong flags, or the length does not fit the title
+    uint32_t subs = le32(p + 2);
+    if (yt.have && !(p[1] & 1) && subs > yt.subs * 5UL + 1000UL && subs != ytPendingSubs) { ytPendingSubs = subs; ytRejected++; return false; }   // a one-off jump (4,880 -> 1,000,000) is not shown until it is seen twice
+    ytPendingSubs = 0;
+    yt.flags = p[1]; yt.subs = subs; yt.views = le32(p + 6); yt.likes = le32(p + 10);
     for (size_t i = 0; i < tl; i++) yt.title[i] = (p[15 + i] >= 0x20 && p[15 + i] < 0x7f) ? (char)p[15 + i] : '?';
     yt.title[tl] = 0; yt.have = true; yt.at = at; return true;
   }

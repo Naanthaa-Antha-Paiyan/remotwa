@@ -20,9 +20,9 @@
 #include "scene.h"
 #include "anim.h"
 
-const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 4;// M6a: display scenes
+const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 5;// M6a: display scenes
 // Version marker inside the image: the web app reads it from a firmware file before sending it (keep in step with the numbers above; the self-test checks).
-static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.4";
+static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.5";
 
 // ---- hardware map ----
 const int kRowPin[2] = {6, 7};               // 0 = TOP, 1 = BOTTOM
@@ -559,14 +559,23 @@ void selfTest() {
     { Target keep = active; active = T_NONE; execute({A_SET_TARGET, 0}, true); bool a1 = active == T_FAN; execute({A_SET_TARGET, 0}, true); bool a2 = active == T_AC; execute({A_SET_TARGET, 0}, true); bool a3 = active == T_LIGHT;
       execute({A_SET_TARGET, 0}, true); bool a4 = active == T_FAN; execute({A_SET_TARGET, 2}, false); bool a5 = active == T_AC; active = keep;
       check("switch target: next cycles fan > AC > light > fan, a number picks one", a1 && a2 && a3 && a4 && a5); }
-    { using namespace Widgets::Data; uint8_t pcf[5] = {1, 12, 55, 80, 255}; bool ok1 = apply(pcf, 5, 1000) && pc.have && pc.cpu == 12 && pc.ram == 55 && pc.disk == 80 && pc.gpu == 255 && pc.at == 1000;
+    { using namespace Widgets::Data; Pc keepPc = pc; Yt keepYt = yt;                 // the test feeds fake numbers: put the real ones back afterwards
+      uint8_t pcf[5] = {1, 12, 55, 80, 255}; bool ok1 = apply(pcf, 5, 1000) && pc.have && pc.cpu == 12 && pc.ram == 55 && pc.disk == 80 && pc.gpu == 255 && pc.at == 1000;
       uint8_t ytf[20] = {2, 4, 0x40, 0x42, 0x0F, 0, 0xE8, 0x03, 0, 0, 0x0A, 0, 0, 0, 5, 'H', 'e', 'l', 'l', 'o'}; bool ok2 = apply(ytf, 20, 2000) && yt.have && yt.subs == 1000000UL && yt.views == 1000 && yt.likes == 10 && strcmp(yt.title, "Hello") == 0 && (yt.flags & 4);
       bool ok3 = !apply(pcf, 3, 0) && !apply(ytf, 10, 0) && !apply(ytf, 0, 0); uint8_t bad[2] = {9, 0}; ok3 = ok3 && !apply(bad, 2, 0);
       char f1[16], f2[16], f3[16], f4[16], f5[16]; fmtCount(999, f1, 16); fmtCount(12345, f2, 16); fmtCount(456789, f3, 16); fmtCount(1234567, f4, 16); fmtCount(250000000UL, f5, 16);
       check("PC data frames are parsed and bad ones rejected", ok1 && ok2 && ok3);
       char s1[16], s2[16], s3[16]; fmtSubs(12345, s1, 16); fmtSubs(999999, s2, 16); fmtSubs(1000000, s3, 16);
       check("subscribers: whole number up to 999999, then short (1.0M)", !strcmp(s1, "12345") && !strcmp(s2, "999999") && !strcmp(s3, "1.0M"));
-      check("compact counts: 999, 12.3K, 456K, 1.2M, 250M", !strcmp(f1, "999") && !strcmp(f2, "12.3K") && !strcmp(f3, "456K") && !strcmp(f4, "1.2M") && !strcmp(f5, "250M")); }
+      check("compact counts: 999, 12.3K, 456K, 1.2M, 250M", !strcmp(f1, "999") && !strcmp(f2, "12.3K") && !strcmp(f3, "456K") && !strcmp(f4, "1.2M") && !strcmp(f5, "250M"));
+      { uint8_t y1[15] = {2, 0, 0x30, 0x13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, y2[15] = {2, 0, 0x40, 0x42, 0x0F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, y3[15] = {2, 0, 0x31, 0x13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, y4[16] = {2, 0, 0x32, 0x13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5};
+        yt.have = false; ytPendingSubs = 0; bool s1 = apply(y1, 15, 10) && yt.subs == 4912;
+        bool s2 = !apply(y2, 15, 20) && yt.subs == 4912;                           // 4,912 -> 1,000,000 once: held back
+        bool s3 = apply(y3, 15, 30) && yt.subs == 4913;                            // normal growth is taken at once
+        bool s4 = !apply(y4, 16, 40) && yt.subs == 4913;                           // title length does not fit the frame: thrown away
+        bool s5 = !apply(y2, 15, 50) && apply(y2, 15, 60) && yt.subs == 1000000UL;  // a real jump is shown once it is seen twice in a row
+        check("YouTube: a one-off jump in subscribers is held back, damaged frames are dropped", s1 && s2 && s3 && s4 && s5); }
+      pc = keepPc; yt = keepYt; }
     wb = wc; wb.keys[2].press = {A_COUNTDOWN, 181}; n = encodeConfig(wb, b); check("countdown 181 min -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[1].press = {A_FAN_TOGGLE, 2}; n = encodeConfig(wb, b); check("fan toggle speed 2 -> valid, round trips", decodeConfig(b, n, &o) == CODEC_OK && o.keys[1].press.type == A_FAN_TOGGLE && o.keys[1].press.param == 2);
     wb = wc; wb.keys[1].press = {A_FAN_TOGGLE, 0}; n = encodeConfig(wb, b); check("fan toggle speed 0 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
@@ -795,7 +804,9 @@ void loop() {
   pushState(false);
   engineTick();
   Hid::pump(); Ble::pumpVendor();
-  { static uint8_t dbuf[64]; size_t dn = Ble::takeData(dbuf); if (dn) Widgets::Data::apply(dbuf, dn, millis()); }
+  { static uint8_t dbuf[64]; size_t dn = Ble::takeData(dbuf); if (dn) { bool ok = Widgets::Data::apply(dbuf, dn, millis());
+      if (dbuf[0] == 2) { if (ok) Serial.printf("data: YouTube subs %lu views %lu likes %lu\n", (unsigned long)Widgets::Data::yt.subs, (unsigned long)Widgets::Data::yt.views, (unsigned long)Widgets::Data::yt.likes);
+        else { Serial.printf("data: YouTube frame ignored (%u bytes, %lu so far):", (unsigned)dn, (unsigned long)Widgets::Data::ytRejected); for (size_t i = 0; i < dn && i < 20; i++) Serial.printf(" %02x", dbuf[i]); Serial.println(); } } } }
   if (millis() - lastBat > 500) { lastBat = millis(); float v = readBatteryVolts(); gVolts = gVolts * 0.7f + v * 0.3f; gPct = percentFromVolts(gVolts); }
   static bool pairWas = false; bool pairNow = Ble::pairActive();
   if (pairNow && !pairWas) { if (asleep) setAsleep(false); lastInputAt = millis(); }       // a pairing code must be visible

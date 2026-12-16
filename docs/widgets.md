@@ -51,7 +51,7 @@ The numbers come from the remotwa tray app over the vendor HID channel (channel 
 ## Key action: switch the knob target (firmware 1.4.0)
 Action **Knob target > Switch what the knob controls** (action type 24): *next* (fan, AC, light, fan ...), or pick the fan, the AC or the light. It sets which appliance the knob turns, without sending any IR. It only matters when Settings > Knob is "Follows the last key I pressed"; with the knob locked to one appliance or to its own actions the banner says "knob is locked" and nothing changes. The banner shows `knob: AC`. Works from a key, a hold, a macro step or the knob override.
 
-## Snake game (widget 8, firmware 1.5.4)
+## Snake game (widget 8, firmware 1.5.5)
 - Show it like any widget (**Show a widget** > Snake game, or put it in one of the 3 cycle slots).
 - **Controls:** Top 3 = up, Bottom 2 = left, Bottom 3 = down, Bottom 4 = right (W A S D). The **hero key closes** the game. **Knob push** starts a new game after Game over. While the game shows, no other key does anything, so nothing is sent to the fan, AC or PC by accident.
 - The snake starts as one block and waits for the first direction key (any of the four starts it in that direction), speeds up as the score grows, and shows the score and the best score since power-up. It closes by itself after a minute without a key press.

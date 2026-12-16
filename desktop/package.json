@@ -1,6 +1,6 @@
 {
   "name": "remotwa-desktop",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "private": true,
   "description": "remotwa Windows tray app: hosts the settings UI and keeps the remote's clock right",
   "main": "main.js",
