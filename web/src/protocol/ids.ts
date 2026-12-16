@@ -58,6 +58,7 @@ export const WIDGETS: Array<{ id: number; name: string; hint: string }> = [
   { id: 5, name: 'System info', hint: 'Memory, firmware version and build date' },
   { id: 6, name: 'PC stats', hint: 'CPU, memory and disk of this PC. Needs the remotwa Windows app running' },
   { id: 7, name: 'YouTube', hint: 'Subscribers and the last video. Set the channel under Display > Widgets (Windows app)' },
+  { id: 8, name: 'Snake game', hint: 'A game. Top 3 = up, Bottom 2 = left, Bottom 3 = down, Bottom 4 = right. Any of them starts the game. Hero key closes it, knob push starts a new game' },
 ];
 export const widgetName = (id: number) => WIDGETS.find((w) => w.id === id)?.name ?? 'none';
 export const PRAYER_NAMES = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];

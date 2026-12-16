@@ -38,7 +38,7 @@ button, input, select { font: inherit; color: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* --- shell --- */
-.app { max-width: 980px; margin: 0 auto; padding: 0 16px 32px; }
+.app { max-width: 1200px; margin: 0 auto; padding: 0 16px 32px; }
 .header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; padding: 16px 0;
   background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
 .brand { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; margin-right: auto; display: flex; align-items: baseline; gap: 8px; }
@@ -82,12 +82,13 @@ button, input, select { font: inherit; color: inherit; }
 .banner.error { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
 .banner.ok { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 9%, var(--surface)); }
 .banner > span { flex: 1; }
-.changes { position: sticky; top: var(--header-h, 64px); z-index: 15; margin: 0 0 16px; padding: 8px 16px; border-radius: var(--radius); background: var(--surface);
-  border: 1px solid var(--warn); box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); }
-.changes-row { display: flex; align-items: center; gap: 8px; }
-.changes-row .title { margin-right: auto; font-weight: 550; }
-.changes ul { margin: 8px 0 2px; padding-left: 16px; font-size: 13px; color: var(--muted); max-height: 160px; overflow: auto; }
-.changes .problem { color: var(--danger); font-size: 13px; margin-top: 8px; }
+/* unapplied changes live in the tab row (right edge), so they stay in view with the tabs; Review opens a panel under the row */
+.tabbar-right { display: flex; align-items: center; gap: 12px; margin-left: auto; min-width: 0; }
+.changes-inline { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 12px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--surface); }
+.changes-inline .title { font-weight: 550; white-space: nowrap; margin-right: 4px; }
+.changes-panel { position: absolute; top: 100%; right: 0; z-index: 30; width: min(520px, 100%); padding: 10px 16px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--surface); box-shadow: 0 10px 24px rgb(0 0 0 / 0.28); }
+.changes-panel ul { margin: 0; padding-left: 16px; font-size: 13px; color: var(--muted); max-height: 40vh; overflow: auto; }
+.changes-panel .problem { color: var(--danger); font-size: 13px; margin-top: 8px; }
 
 /* --- empty state --- */
 .empty { text-align: center; padding: 48px 24px; }
@@ -148,9 +149,6 @@ select { max-width: 100%; }
   .header { flex-wrap: wrap; gap: 8px; padding: 8px 0; }
   .brand small { display: none; }
   .header .btn { height: 32px; padding: 0 8px; }
-  .changes { top: var(--header-h, 52px); padding: 8px 8px; }
-  .changes-row { flex-wrap: wrap; }
-  .changes-row .title { flex-basis: 100%; }
   .card { padding: 16px; }
   .keymap { gap: 8px; }
   .key { padding: 3px 1px; border-radius: 10px; }
@@ -242,7 +240,6 @@ canvas.capture { display: block; margin-top: 16px; width: 512px; max-width: 100%
 .capture-box { margin-top: 16px; display: grid; gap: 8px; justify-items: start; }
 .scn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin-top: 8px; font-size: 13px; }
 .scenario summary { cursor: pointer; }
-.app.wide { max-width: 1400px; }
 .layout > *, .center > * { min-width: 0; }
 .layout { grid-template-columns: 200px minmax(0, 1fr) 300px; }
 @media (max-width: 1180px) { .layout { grid-template-columns: 200px minmax(0, 1fr); } .layout > .inspector { grid-column: 1 / -1; } }
@@ -284,7 +281,7 @@ code { font: 12.5px var(--mono); background: var(--surface-2); padding: 1px 4px;
 .btn[aria-busy='true'] { cursor: progress; }
 .menu-list .btn:focus-visible { outline-offset: -2px; }
 .row .lbl { min-width: 84px; width: auto; flex: none; }
-.tabbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 4px 0 16px; }
+.tabbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 4px 0 16px; }
 .tabbar .tabs { margin: 0; }
 .tab { min-height: var(--ctl); }
 .tab[aria-selected='true'] { box-shadow: var(--shadow), inset 0 -2px 0 var(--accent); }
@@ -348,6 +345,8 @@ select:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
   .conn-info { display: none; }
   .tabbar { flex-wrap: wrap; }
   .tabbar .tabs { width: 100%; }
+  .tabbar-right { width: 100%; margin-left: 0; flex-wrap: wrap; justify-content: space-between; }
+  .changes-inline { flex-wrap: wrap; flex: 1; }
   .tab { flex: 1 0 auto; }
   .ss-btn { min-width: 0; width: 100%; }
   .picker .ss { flex: 1 1 100%; }

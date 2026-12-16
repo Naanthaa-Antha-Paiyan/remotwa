@@ -5,13 +5,14 @@
 #include <U8g2lib.h>
 #include "esp_timer.h"
 #include <sys/time.h>
+#include "snake.h"
 
 namespace Widgets {
-enum Id : uint8_t { W_NONE = 0, W_CLOCK = 1, W_TIMER = 2, W_PRAYER = 3, W_CONNECTION = 4, W_SYSTEM = 5, W_PCSTATS = 6, W_YOUTUBE = 7 };
-const int kNumWidgets = 7, kNumPrayers = 5;
+enum Id : uint8_t { W_NONE = 0, W_CLOCK = 1, W_TIMER = 2, W_PRAYER = 3, W_CONNECTION = 4, W_SYSTEM = 5, W_PCSTATS = 6, W_YOUTUBE = 7, W_SNAKE = 8 };
+const int kNumWidgets = 8, kNumPrayers = 5;
 const uint16_t kPrayerOff = 0xFFFF;                         // "this prayer is not shown"
 const char* const kPrayerNames[kNumPrayers] = {"Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"};
-const char* const kWidgetNames[kNumWidgets + 1] = {"", "Clock", "Timer", "Prayer", "Connection", "System", "PC stats", "YouTube"};
+const char* const kWidgetNames[kNumWidgets + 1] = {"", "Clock", "Timer", "Prayer", "Connection", "System", "PC stats", "YouTube", "Snake"};
 
 inline uint64_t nowMs() { return (uint64_t)esp_timer_get_time() / 1000ULL; }
 
@@ -142,7 +143,7 @@ inline void fmtSubs(uint32_t n, char* out, size_t sz) { if (n <= 999999UL) snpri
 struct Ctx {
   bool clock24, clockSeconds; const uint16_t* prayer;
   uint32_t uptimeS; bool linked; uint32_t linkedS; int links; bool pcKeyboard;
-  uint32_t heapFree, heapMin, sketchBytes, fsFree; const char* fw; const char* build;
+  uint32_t heapFree, heapMin, sketchBytes, fsFree; const char* fw; const char* build; const char* reset;
 };
 
 inline void centered(U8G2& d, int y, const char* s) { int w = d.getStrWidth(s); d.drawStr((128 - w) / 2, y, s); }
@@ -183,14 +184,18 @@ inline void drawTimer(U8G2& d, const Ctx&) {
 inline void drawPrayer(U8G2& d, const Ctx& c) {
   title(d, "NEXT PRAYER");
   if (!timeSet) { d.setFont(u8g2_font_7x13B_tf); centered(d, 36, "Time not set"); return; }
-  if (!timeSynced) { d.setFont(u8g2_font_6x10_tf); d.drawStr(128 - d.getStrWidth("~ approx."), 9, "~ approx."); }
   uint32_t t = localNow(), wait = 0; int i = nextPrayer(c.prayer, t % 86400UL, &wait);
   if (i < 0) { d.setFont(u8g2_font_7x13B_tf); centered(d, 32, "No prayer times"); d.setFont(u8g2_font_6x10_tf); centered(d, 46, "Set them in the web app"); return; }
-  char tm[12], line[32]; const char* ap = ""; fmtClock(c.prayer[i], c.clock24, tm, sizeof tm, &ap);
-  d.setFont(u8g2_font_logisoso20_tf); centered(d, 36, kPrayerNames[i]);
-  char dur[16]; fmtDuration(wait < 60 ? wait : (wait / 60) * 60, dur, sizeof dur);
-  snprintf(line, sizeof line, "%s%s  in %s", tm, ap, wait < 60 ? "<1m" : dur);
-  d.setFont(u8g2_font_7x13B_tf); centered(d, 58, line);
+  char name[16]; snprintf(name, sizeof name, "%s%s", timeSynced ? "" : "~", kPrayerNames[i]);       // the name sits on the right of the title; "~" = the clock is approximate
+  d.setFont(u8g2_font_6x10_tf); d.drawStr(128 - d.getStrWidth(name), 9, name);
+  char tm[12], rem[20]; const char* ap = ""; fmtClock(c.prayer[i], c.clock24, tm, sizeof tm, &ap);
+  d.setFont(u8g2_font_logisoso20_tf); int w = d.getStrWidth(tm); int apw = *ap ? 18 : 0; int x = (128 - w - apw) / 2; d.drawStr(x, 37, tm);   // the prayer time, big
+  if (*ap) { d.setFont(u8g2_font_7x13B_tf); d.drawStr(x + w + 4, 37, ap); }
+  if (wait >= 3600) snprintf(rem, sizeof rem, "in %luh %02lum", (unsigned long)(wait / 3600), (unsigned long)((wait % 3600) / 60));
+  else if (wait >= 60) snprintf(rem, sizeof rem, "in %lum", (unsigned long)(wait / 60));
+  else snprintf(rem, sizeof rem, "in <1m");
+  d.setFont(u8g2_font_logisoso20_tf); if (d.getStrWidth(rem) > 126) memmove(rem, rem + 3, strlen(rem) - 2);   // 10 hours or more: drop the word "in" so it still fits
+  centered(d, 62, rem);                                                                                      // how long to wait, big
 }
 
 inline void drawConnection(U8G2& d, const Ctx& c) {
@@ -207,8 +212,8 @@ inline void drawSystem(U8G2& d, const Ctx& c) {
   snprintf(line, sizeof line, "remotwa fw %s", c.fw); d.drawStr(0, 9, line);
   d.drawStr(0, 19, c.build);                                  // "Dec 14 2026 15:04" = when this firmware was built
   snprintf(line, sizeof line, "heap %luK min %luK", (unsigned long)(c.heapFree / 1024), (unsigned long)(c.heapMin / 1024)); d.drawStr(0, 32, line);
-  snprintf(line, sizeof line, "app %luK", (unsigned long)(c.sketchBytes / 1024)); d.drawStr(0, 42, line);
-  snprintf(line, sizeof line, "files free %luK", (unsigned long)(c.fsFree / 1024)); d.drawStr(0, 52, line);
+  snprintf(line, sizeof line, "app %luK  files %luK", (unsigned long)(c.sketchBytes / 1024), (unsigned long)(c.fsFree / 1024)); d.drawStr(0, 42, line);
+  snprintf(line, sizeof line, "last start: %s", c.reset); d.drawStr(0, 52, line);   // why the board last (re)started: power on, brownout, crash, watchdog...
   snprintf(line, sizeof line, "up %lus", (unsigned long)c.uptimeS); d.drawStr(0, 62, line);
 }
 
@@ -253,7 +258,7 @@ inline void draw(U8G2& d, uint8_t id, const Ctx& c) {
   d.setDrawColor(1);
   switch (id) { case W_CLOCK: drawClock(d, c); break; case W_TIMER: drawTimer(d, c); break; case W_PRAYER: drawPrayer(d, c); break;
                 case W_CONNECTION: drawConnection(d, c); break; case W_SYSTEM: drawSystem(d, c); break;
-                case W_PCSTATS: drawPcStats(d, c); break; case W_YOUTUBE: drawYoutube(d, c); break; default: break; }
+                case W_PCSTATS: drawPcStats(d, c); break; case W_YOUTUBE: drawYoutube(d, c); break; case W_SNAKE: Snake::draw(d); break; default: break; }
   d.setDrawColor(1);
 }
 }  // namespace Widgets

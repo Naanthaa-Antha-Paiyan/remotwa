@@ -24,13 +24,13 @@ function Thumb({ preset, active }: { preset: Preset; active: boolean }) {
   return <canvas ref={ref} width={128} height={64} className={`thumb${active ? ' on' : ''}`} />;
 }
 
-export function SimpleEditor({ preview, onAdvanced }: { preview: Preview; onAdvanced: () => void }) {
+export function SimpleEditor({ preview }: { preview: Preview }) {
   const scene = useScene((s) => s.scene); const scenario = useScene((s) => s.scenario);
   const [simple, setSimple] = useState<Simple>(() => loadSimple() ?? { preset: 'default', options: {} });
   const preset = presetById(simple.preset) ?? PRESETS[0];
   const options: Options = { ...preset.defaults, ...simple.options };
   const built = useMemo(() => JSON.stringify(buildPreset(preset.id, options)), [preset, simple]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const custom = JSON.stringify({ v: 1, pages: scene.pages }) !== built;                       // the layout was changed in Advanced / JSON
+  const custom = JSON.stringify({ v: 1, pages: scene.pages }) !== built;                       // the saved layout is not one of the looks (made with an older version of the app)
   const big = useRef<HTMLCanvasElement>(null);
   useEffect(() => paint(big.current, preview.activePixels), [preview.activePixels]);
 
@@ -42,7 +42,7 @@ export function SimpleEditor({ preview, onAdvanced }: { preview: Preview; onAdva
   };
   const choose = (id: string) => {
     if (custom && !window.confirm('Choosing a look replaces your advanced layout. Continue?')) return;
-    useScene.getState().commit((s) => { s.pages = buildPreset(id, {}).pages; });        // one undo step (also available in Advanced)
+    useScene.getState().commit((s) => { s.pages = buildPreset(id, {}).pages; });        // one undo step
     const next = { preset: id, options: {} }; setSimple(next); saveSimple(next);
     useScene.getState().select([]); useScene.getState().selectPage(0);
   };
@@ -61,7 +61,7 @@ export function SimpleEditor({ preview, onAdvanced }: { preview: Preview; onAdva
             </button>
           ))}
         </div>
-        {custom && <p className="small warn-text">Your screen is a custom layout made in Advanced. Pick a look above to replace it, or keep editing it in <button className="btn ghost" onClick={onAdvanced}>Advanced</button>.</p>}
+        {custom && <p className="small warn-text">Your screen is a custom layout. Pick a look above to replace it.</p>}
       </div>
 
       <div className="simple-cols">

@@ -138,10 +138,10 @@ export function App() {
   const chipClass = d.status === 'disconnected' && (lost || d.error) ? 'error' : d.status;
 
   return (
-    <div className={`app${tab === 'display' ? ' wide' : ''}`}>
+    <div className="app">
       <a className="skip" href="#main">Skip to content</a>
       <header className="header">
-        <div className="brand"><img src="/favicon-32.png" width="22" height="22" alt="" style={{ verticalAlign: '-5px', marginRight: 8, borderRadius: 5 }} />remotwa <small>configurator</small></div>
+        <div className="brand"><img src="/favicon-32.png" width="22" height="22" alt="" style={{ verticalAlign: '-5px', marginRight: 8, borderRadius: 5 }} />remotwa <small>configurator v{__APP_VERSION__}</small></div>
         <div className="conn" aria-label="connection">
           <span className={`status-chip ${chipClass}`} role="status" aria-live="polite"><span className="dot" aria-hidden="true" />{chipText}</span>
           {connected && (
@@ -177,20 +177,6 @@ export function App() {
       {d.status === 'reconnecting' && <div className="banner" role="status"><span><b>Reconnecting…</b> {d.statusDetail}. Your edits are kept.</span></div>}
       {d.statusDetail && d.status === 'disconnected' && !lost && <p className="note" role="status">{d.statusDetail}</p>}
 
-      {d.draft && changes.length > 0 && (
-        <div className="changes" role="region" aria-label="Unapplied changes">
-          <div className="changes-row">
-            <span className="title"><span className="unsaved-dot" aria-hidden="true" />{changes.length} unapplied change{changes.length === 1 ? '' : 's'}</span>
-            <button className="btn ghost" onClick={() => setShowDiff(!showDiff)} aria-expanded={showDiff}>{showDiff ? 'Hide' : 'Review'}</button>
-            <button className="btn" onClick={() => void doRevert()}>Revert</button>
-            <button className="btn primary" onClick={() => void d.apply()} disabled={!connected || d.busy || !!problem} aria-busy={d.busy}>{d.busy ? 'Applying…' : 'Apply to device'}</button>
-          </div>
-          {showDiff && <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>}
-          {problem && <div className="problem" role="alert">Can't apply: {problem}</div>}
-          {!connected && !problem && <div className="small muted">Connect to apply these changes.</div>}
-        </div>
-      )}
-
       <div className="tabbar">
         <div className="tabs" role="tablist" aria-label="Sections">
           {TABS.map(([id, label], i) => (
@@ -200,10 +186,28 @@ export function App() {
             </button>
           ))}
         </div>
-        {editorTab && d.draft && (
-          <div className="undo-redo" role="group" aria-label="Undo and redo">
-            <button className="btn icon" onClick={d.undo} disabled={!d.canUndo} aria-label="Undo" title="Undo (Ctrl+Z)"><span aria-hidden="true">↶</span></button>
-            <button className="btn icon" onClick={d.redo} disabled={!d.canRedo} aria-label="Redo" title="Redo (Ctrl+Y)"><span aria-hidden="true">↷</span></button>
+        <div className="tabbar-right">
+          {editorTab && d.draft && (
+            <div className="undo-redo" role="group" aria-label="Undo and redo">
+              <button className="btn icon" onClick={d.undo} disabled={!d.canUndo} aria-label="Undo" title="Undo (Ctrl+Z)"><span aria-hidden="true">↶</span></button>
+              <button className="btn icon" onClick={d.redo} disabled={!d.canRedo} aria-label="Redo" title="Redo (Ctrl+Y)"><span aria-hidden="true">↷</span></button>
+            </div>
+          )}
+          {d.draft && changes.length > 0 && (
+            <div className="changes-inline" role="region" aria-label="Unapplied changes">
+              <span className="title"><span className="unsaved-dot" aria-hidden="true" />{changes.length} unapplied change{changes.length === 1 ? '' : 's'}</span>
+              <button className="btn ghost" onClick={() => setShowDiff(!showDiff)} aria-expanded={showDiff}>{showDiff ? 'Hide' : 'Review'}</button>
+              <button className="btn" onClick={() => void doRevert()}>Revert</button>
+              <button className="btn primary" onClick={() => void d.apply()} disabled={!connected || d.busy || !!problem} aria-busy={d.busy}
+                title={!connected ? 'Connect to apply these changes' : problem ? `Can't apply: ${problem}` : undefined}>{d.busy ? 'Applying…' : 'Apply to device'}</button>
+            </div>
+          )}
+        </div>
+        {d.draft && changes.length > 0 && (showDiff || problem || !connected) && (
+          <div className="changes-panel" role="region" aria-label="Review changes">
+            {showDiff && <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>}
+            {problem && <div className="problem" role="alert">Can't apply: {problem}</div>}
+            {!connected && !problem && <div className="small muted">Connect to apply these changes.</div>}
           </div>
         )}
       </div>

@@ -37,7 +37,7 @@ function refreshMenu() {
   tray.setToolTip(`remotwa: ${status.text}`);
   tray.setImage(icon(status.state));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: `remotwa: ${status.text}`, enabled: false },
+    { label: `remotwa ${app.getVersion()}: ${status.text}`, enabled: false },
     { type: 'separator' },
     { label: 'Open settings', click: showWindow },
     { label: 'Sync clock now', click: syncNow },

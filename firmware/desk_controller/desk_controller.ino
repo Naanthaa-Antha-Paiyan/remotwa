@@ -6,6 +6,7 @@
 // Serial test commands (115200): x codec self-test, d dump config hex, k<0-8> tap key, h<0-8> hold key (0-3 top row, 4-7 bottom row, 8 red),
 //   l / r knob left / right, p knob push, s status, w wake display, t toggle test screen.
 // Hold the RED key while powering on to start in the hardware test screen (all keys, knob, battery).
+#include <esp_system.h>
 #include <Arduino.h>
 #include <Wire.h>
 #include <U8g2lib.h>
@@ -19,9 +20,9 @@
 #include "scene.h"
 #include "anim.h"
 
-const uint8_t kFwMajor = 1, kFwMinor = 4, kFwPatch = 3;// M6a: display scenes
+const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 4;// M6a: display scenes
 // Version marker inside the image: the web app reads it from a firmware file before sending it (keep in step with the numbers above; the self-test checks).
-static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.4.3";
+static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.4";
 
 // ---- hardware map ----
 const int kRowPin[2] = {6, 7};               // 0 = TOP, 1 = BOTTOM
@@ -51,14 +52,14 @@ bool loadConfig(Config* out) {
 void publishConfig() { uint8_t b[kConfigBytes]; size_t n = encodeConfig(config, b); Ble::setConfigValue(b, n); }
 
 // ---- keys ----
-struct KeyState { bool raw, held; uint8_t stable; uint32_t pressedAt; bool holdFired, swallowed; };
+struct KeyState { bool raw, held; uint8_t stable; uint32_t pressedAt; bool holdFired, swallowed; uint32_t diffAt; };
 KeyState ks[kNumKeys + 1];                   // index 9 = knob push
 bool keyTested[kNumKeys + 1];
 
 // ---- display ----
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
 bool haveOled = false, asleep = false, testScreen = false;
-uint32_t lastInputAt = 0;
+uint32_t lastInputAt = 0, gLoopsPerSec = 0, gWorstGapMs = 0;
 float gVolts = 0; int gPct = 0;
 long knobPos = 0; bool knobCwSeen = false, knobCcwSeen = false;
 
@@ -142,6 +143,15 @@ void setAsleep(bool s);
 bool isOverlayAction(const Action& a) { return a.type == A_SHOW_WIDGET || a.type == A_CYCLE_WIDGETS || a.type == A_COUNTDOWN || a.type == A_PLAY_ANIMATION; }
 uint8_t ovWidget = 0; uint32_t ovUntil = 0; uint8_t cycleIdx = 0;     // cycleIdx: 0 = not cycling, 1..3 = slot shown
 uint32_t connectedSince = 0;
+// why the board last started; a brownout means the supply dipped (low battery) and the chip restarted itself
+const char* resetReasonText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";   case ESP_RST_SW: return "restart";       case ESP_RST_PANIC: return "CRASH";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "WATCHDOG";  case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_EXT: return "reset pin";      case ESP_RST_DEEPSLEEP: return "wake";    case ESP_RST_USB: return "USB";
+    default: return "other";
+  }
+}
 Widgets::Ctx widgetCtx() {
   Widgets::Ctx c = {};
   c.clock24 = config.clock24; c.clockSeconds = config.clockSeconds; c.prayer = config.prayer;
@@ -149,11 +159,12 @@ Widgets::Ctx widgetCtx() {
   c.heapFree = ESP.getFreeHeap(); c.heapMin = ESP.getMinFreeHeap(); c.sketchBytes = ESP.getSketchSize();
   c.fsFree = Anim::mounted ? (uint32_t)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0;
   static char fw[16], build[24]; snprintf(fw, sizeof fw, "%d.%d.%d", kFwMajor, kFwMinor, kFwPatch);
-  snprintf(build, sizeof build, "%.6s %.4s %.5s", __DATE__, __DATE__ + 7, __TIME__); c.fw = fw; c.build = build;   // "Dec 14 2026 15:04"
+  snprintf(build, sizeof build, "%.6s %.4s %.5s", __DATE__, __DATE__ + 7, __TIME__); c.fw = fw; c.build = build; c.reset = resetReasonText();   // "Dec 14 2026 15:04"
   return c;
 }
 void ovStart(uint8_t id, uint8_t seconds) {
   ovWidget = id; ovUntil = seconds ? millis() + (uint32_t)seconds * 1000UL : 0;
+  if (id == Widgets::W_SNAKE) { ovUntil = 0; Snake::reset(millis()); }          // the game never times out by itself (it closes after a minute without input)
   animRequested = false; animForced = false; Anim::stopPlay(); animActive = false;
 }
 void ovStop() { ovWidget = 0; cycleIdx = 0; }
@@ -176,6 +187,7 @@ void overlayTick() {
       if (next) { cycleIdx = next; ovStart(config.widget[next - 1], r.sec); } else ovStop();
     }
   }
+  if (ovWidget == Widgets::W_SNAKE) { Snake::tick(millis()); if (millis() - Snake::lastInput > 60000UL) ovStop(); }
   if (ovWidget && ((ovUntil && (int32_t)(millis() - ovUntil) >= 0) || asleep || testScreen)) ovStop();
 }
 
@@ -309,7 +321,26 @@ bool touch(bool keepOverlay = false) {
 
 // ---- input handlers (used by real hardware AND serial simulation) ----
 void keyAction(const Action& a) { if (!isOverlayAction(a)) endOverlays(); execute(a, true); }
+bool snakeUi() { return ovWidget == Widgets::W_SNAKE && !asleep && !testScreen; }
+// the game owns its five keys and every key that is not a widget key; a key that shows or cycles widgets still works, so there is always a way out
+bool snakeOwns(int id) {
+  if (!snakeUi()) return false;
+  if (id == 2 || id == 5 || id == 6 || id == 7 || id == 8) return true;
+  return !(id < kNumKeys && (isOverlayAction(config.keys[id].press) || isOverlayAction(config.keys[id].hold)));
+}
+// while the game shows, five keys are its controls and every other key does nothing
+void snakeKey(int id) {
+  uint32_t now = millis();
+  if (id == 2) Snake::turn(Snake::UP, now); else if (id == 5) Snake::turn(Snake::LEFT, now);
+  else if (id == 6) Snake::turn(Snake::DOWN, now); else if (id == 7) Snake::turn(Snake::RIGHT, now);
+  else if (id == 8) { ovStop(); Serial.println("snake: closed"); }
+}
 void keyDown(int id, bool simulated) {
+  if (snakeOwns(id)) {
+    lastInputAt = millis(); ks[id].swallowed = true; ks[id].pressedAt = millis(); ks[id].holdFired = false; keyTested[id] = true;
+    Serial.printf("%sKEY %d down (snake)\n", simulated ? "[sim] " : "", id);
+    Ble::event2(EV_KEY_DOWN, id); snakeKey(id); return;
+  }
   bool swallow = touch(id < kNumKeys && (isOverlayAction(config.keys[id].press) || isOverlayAction(config.keys[id].hold)));   // a widget key keeps the overlay: its action may be about to change it
   keyTested[id] = true;
   ks[id].swallowed = swallow; ks[id].pressedAt = millis(); ks[id].holdFired = false;
@@ -330,6 +361,7 @@ void keyHeld(int id) {
   keyAction(config.keys[id].hold);
 }
 void knobPushDown() {
+  if (snakeUi()) { lastInputAt = millis(); ks[9].swallowed = true; keyTested[9] = true; Ble::event2(EV_KNOB_PUSH, 0); if (Snake::phase == Snake::OVER) Snake::reset(millis()); Snake::lastInput = millis(); return; }
   bool timerUi = ovWidget == Widgets::W_TIMER && !asleep && !testScreen;          // while the timer shows, the knob is its remote
   bool swallow = touch(timerUi); keyTested[9] = true; ks[9].swallowed = swallow;
   Serial.printf("knob push%s\n", swallow ? " (woke display only)" : "");
@@ -341,6 +373,7 @@ void knobMoved(int d) {
   if (d > 0) knobCwSeen = true; else knobCcwSeen = true;
   knobPos += d;
   Ble::event2(EV_KNOB, (uint8_t)(int8_t)(d > 0 ? 1 : -1));
+  if (snakeUi()) { lastInputAt = millis(); Snake::lastInput = millis(); return; }
   bool timerUi = ovWidget == Widgets::W_TIMER && !asleep && !testScreen;
   if (touch(timerUi)) { Serial.println("knob turn (woke display only)"); return; }
   if (timerUi) { Widgets::Timer::adjust(d > 0 ? 1 : -1); ovUntil = ovUntil ? millis() + 30000UL : 0; Serial.printf("timer: %u min\n", Widgets::Timer::minutes()); return; }
@@ -359,7 +392,7 @@ void scanKeys() {
   for (int i = 0; i <= kNumKeys; i++) {
     KeyState& k = ks[i];
     if (raw[i] == k.held) { k.stable = 0; }
-    else if (++k.stable >= kDebounceScans) {
+    else if ((k.stable == 0 ? (k.diffAt = millis(), 1) : 1) && (++k.stable >= kDebounceScans || (k.stable >= 2 && millis() - k.diffAt >= 15))) {   // 4 scans, or 2 scans at least 15 ms apart: a slow loop (screen drawing) must not swallow a quick tap
       k.stable = 0; k.held = raw[i];
       if (k.held) { if (i == 9) knobPushDown(); else keyDown(i, false); }
       else if (i != 9) keyUp(i);
@@ -515,7 +548,7 @@ void selfTest() {
     Config wc = d; wc.widget[0] = 3; wc.widget[1] = 2; wc.widget[2] = 0; wc.clock24 = 0; wc.clockSeconds = 1; wc.prayer[0] = 5 * 60 + 12; wc.prayer[2] = 15 * 60 + 40; wc.prayer[4] = 1439;
     wc.keys[0].press = {A_SHOW_WIDGET, (int16_t)((10 << 8) | 3)}; wc.keys[1].press = {A_CYCLE_WIDGETS, 15}; wc.keys[2].press = {A_COUNTDOWN, 25}; wc.keys[2].hold = {A_COUNTDOWN, 0};
     n = encodeConfig(wc, b); check("widget config round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(wc, o) && o.prayer[2] == 940 && o.widget[1] == 2);
-    Config wb = wc; wb.widget[0] = 8; n = encodeConfig(wb, b); check("widget id 8 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
+    Config wb = wc; wb.widget[0] = 9; n = encodeConfig(wb, b); check("widget id 9 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.prayer[1] = 1440; n = encodeConfig(wb, b); check("prayer 24:00 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, (int16_t)((61 << 8) | 1)}; n = encodeConfig(wb, b); check("show widget 61 s -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, 0}; n = encodeConfig(wb, b); check("show widget id 0 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
@@ -597,6 +630,23 @@ void selfTest() {
     Timer::totalMs = 25UL * 60000UL; Timer::pressCurrent(); bool ignored = !Timer::adjust(1); check("knob is ignored while running, push uses the set length", ignored && Timer::st == Timer::RUNNING && Timer::minutes() == 25);
     Timer::reset(); Timer::totalMs = 5UL * 60000UL;
     check("widget actions keep the overlay, others do not", isOverlayAction({A_CYCLE_WIDGETS, 15}) && isOverlayAction({A_COUNTDOWN, 0}) && isOverlayAction({A_PLAY_ANIMATION, 0}) && !isOverlayAction({A_FAN_POWER, 0}) && !isOverlayAction({A_SHOW_MESSAGE, (int16_t)((3 << 8) | 0)}));
+    { using namespace Snake; reset(1000, 12345);
+      bool a = len == 1 && bx[0] == kW / 2 && by[0] == kH / 2 && phase == READY && !onSnake(fx, fy);
+      turn(LEFT, 1000); bool started = phase == PLAYING && dir == LEFT;                 // any direction key starts it, also the ones a long snake could not take
+      stepOnce(); bool left = bx[0] == kW / 2 - 1 && by[0] == kH / 2;
+      check("snake: starts on the first key in that direction, one block long", a && started && left);
+      reset(2000, 777); turn(UP, 2000); fx = bx[0]; fy = by[0] - 1; stepOnce(); bool grew = len == 2 && score == 1 && phase == PLAYING && !onSnake(fx, fy);
+      turn(DOWN, 2100); bool noBack = nq == 0; turn(RIGHT, 2100); bool turned = nq == 1;
+      check("snake: eating grows it and scores; no U-turn, a side turn is kept", grew && noBack && turned);
+      reset(3000, 5); bx[0] = kW - 1; turn(UP, 3000); turn(RIGHT, 3000); stepOnce(); stepOnce(); uint16_t sc = score;
+      check("snake: the wall ends the game and keeps the best score", phase == OVER && best >= sc);
+      reset(4000, 9); len = 5; const uint8_t sx[5] = {5, 5, 6, 6, 5}, sy[5] = {5, 6, 6, 5, 4}; memcpy(bx, sx, 5); memcpy(by, sy, 5); dir = DOWN; phase = PLAYING; nq = 0; fx = 20; fy = 2;
+      stepOnce(); check("snake: running into itself ends the game", phase == OVER);
+      reset(5000, 3); turn(UP, 5000); uint8_t hy = by[0]; tick(5000 + stepMs() - 1); bool early = by[0] == hy; tick(5000 + stepMs()); bool later = by[0] == hy - 1;
+      check("snake: moves once per step time", early && later);
+      score = 0; bool s0 = stepMs() == 220; score = 20; bool s20 = stepMs() == 100; score = 500; bool smin = stepMs() == 90; score = 0;
+      check("snake: speeds up with the score, with a limit", s0 && s20 && smin);
+    }
   }
   { Config ko = d; ko.knobMode = 4; ko.knobCw = {A_MEDIA, 1}; ko.knobCcw = {A_MEDIA, 2}; ko.knobPush = {A_MEDIA, 3};
     n = encodeConfig(ko, b); check("knob override round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(ko, o) && o.knobMode == 4 && o.knobCcw.param == 2);
@@ -685,7 +735,7 @@ void handleSerial() {
     else if (c == 'l') knobMoved(-1);
     else if (c == 'r') knobMoved(+1);
     else if (c == 'p') knobPushDown();
-    else if (c == 's') printStatus();
+    else if (c == 's') { printStatus(); Serial.printf("loop: %lu per second, longest gap %lu ms\n", (unsigned long)gLoopsPerSec, (unsigned long)gWorstGapMs); }
     else if (c == 'w') { touch(); }
     else if (c == 'x') selfTest();
     else if (c == 'd') { uint8_t b[kConfigBytes]; size_t n = encodeConfig(config, b); Serial.print("CONFIG HEX: "); for (size_t i = 0; i < n; i++) Serial.printf("%02x", b[i]); Serial.println(); }
@@ -725,6 +775,7 @@ void setup() {
   { uint8_t cb[kConfigBytes]; size_t cn = encodeConfig(config, cb); uint8_t ai[11]; Anim::infoBytes(ai); static char devName[17] = "remotwa"; prefs.begin("deck", true); if (prefs.getString("devname", devName, sizeof devName) == 0) strcpy(devName, "remotwa"); prefs.end(); if (!Ble::nameValid((const uint8_t*)devName, strlen(devName))) strcpy(devName, "remotwa"); Ble::begin(cb, cn, sceneBuf, sceneLen, ai, devName); Serial.printf("BLE name: %s, pairing lock %s\n", devName, Ble::kRequirePairing ? "ON (passkey on screen)" : "off"); }
   Serial.printf("display scene: %s (%u bytes)\n", sceneSaved ? "loaded from flash" : "built-in default", (unsigned)sceneLen);
   Serial.printf("animation: %s (mode %d, idle %u s)\n", Anim::info.present ? "stored" : "none", Anim::info.mode, Anim::info.idleSec);
+  Serial.printf("last start: %s\n", resetReasonText());
   Serial.printf("config: %s. BLE advertising as remotwa (fw %d.%d.%d)\n", loadedSaved ? "loaded from flash" : "defaults", kFwMajor, kFwMinor, kFwPatch);
   draw();
 }
@@ -755,6 +806,8 @@ void loop() {
   if (!asleep && !pairNow && config.sleepSec && !testScreen && millis() - lastInputAt > (uint32_t)config.sleepSec * 1000UL) {
     setAsleep(true); Serial.println("display sleep");
   }
-  if (millis() - lastDraw > 150) { lastDraw = millis(); draw(); }
+  { bool game = ovWidget == Widgets::W_SNAKE;      // the game redraws only when the picture changed, so the loop stays fast and no key press is missed
+    if (millis() - lastDraw > (game ? (Snake::dirty ? 15UL : 1000UL) : 150UL)) { lastDraw = millis(); Snake::dirty = false; draw(); } }
+  { static uint32_t cnt = 0, sec = 0, worst = 0, prev = 0; uint32_t t = millis(); if (prev && t - prev > worst) worst = t - prev; prev = t; cnt++; if (t - sec >= 1000) { gLoopsPerSec = cnt; gWorstGapMs = worst; cnt = 0; worst = 0; sec = t; } }
   delay(3);
 }

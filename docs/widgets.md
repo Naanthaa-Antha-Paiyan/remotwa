@@ -6,7 +6,7 @@ Widgets are full-screen info views a key can bring up on the OLED. Any other key
 |---|---|---|
 | 1 | Clock & date | HH:MM (24 h or 12 h, optional seconds) and `Mon 14 Dec 2026` |
 | 2 | Countdown timer | MM:SS (or H:MM:SS), a progress bar and the state (ready / running / paused / finished) |
-| 3 | Next prayer | Prayer name, its time and the time left (for example `15:42  in 1h 23m`) |
+| 3 | Next prayer | The prayer time and the time left, big in the middle (for example `4:45 PM` and `in 2h 18m`); the prayer name is on the right of the title line |
 | 4 | Connection | Uptime, how long the deck has been linked over Bluetooth, number of links and whether the PC keyboard link is up |
 | 5 | System info | Firmware version, build date and time, free heap and its low-water mark, app size, free file space, uptime |
 | 6 | PC stats | CPU, RAM and disk load of the PC as bars with percentages (GPU row appears when a value is sent) |
@@ -50,6 +50,12 @@ The numbers come from the remotwa tray app over the vendor HID channel (channel 
 
 ## Key action: switch the knob target (firmware 1.4.0)
 Action **Knob target > Switch what the knob controls** (action type 24): *next* (fan, AC, light, fan ...), or pick the fan, the AC or the light. It sets which appliance the knob turns, without sending any IR. It only matters when Settings > Knob is "Follows the last key I pressed"; with the knob locked to one appliance or to its own actions the banner says "knob is locked" and nothing changes. The banner shows `knob: AC`. Works from a key, a hold, a macro step or the knob override.
+
+## Snake game (widget 8, firmware 1.5.4)
+- Show it like any widget (**Show a widget** > Snake game, or put it in one of the 3 cycle slots).
+- **Controls:** Top 3 = up, Bottom 2 = left, Bottom 3 = down, Bottom 4 = right (W A S D). The **hero key closes** the game. **Knob push** starts a new game after Game over. While the game shows, no other key does anything, so nothing is sent to the fan, AC or PC by accident.
+- The snake starts as one block and waits for the first direction key (any of the four starts it in that direction), speeds up as the score grows, and shows the score and the best score since power-up. It closes by itself after a minute without a key press.
+- Playfield 30 x 12 cells of 4 px. The rules are in `firmware/desk_controller/snake.h` and are checked by the on-board self-test.
 
 ## Still planned
 - Social: Instagram followers and last-post numbers (see above), and the layout for it.

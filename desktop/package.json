@@ -1,6 +1,6 @@
 {
   "name": "remotwa-desktop",
-  "version": "1.1.0",
+  "version": "1.5.4",
   "private": true,
   "description": "remotwa Windows tray app: hosts the settings UI and keeps the remote's clock right",
   "main": "main.js",
@@ -8,7 +8,8 @@
     "build:web": "cd ../web && npm run build",
     "start": "electron .",
     "icons": "electron ../assets/make-icons",
-    "dist": "npm run build:web && electron-builder --win nsis",
+    "version": "node ../scripts/version.mjs",
+    "dist": "node ../scripts/version.mjs && npm run build:web && electron-builder --win nsis",
     "test": "node --test test/"
   },
   "devDependencies": {

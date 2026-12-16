@@ -3,7 +3,7 @@
 ## Simple mode (default)
 Open the **Display** tab. Pick a **look** (Factory, Overview, Big, Minimal, Name tag), change a few plain options (which rows to show, letter size, your own words, show the battery, show a message when a key is pressed) and watch the preview. With the board connected the change appears on the OLED a moment later (not saved); press **Save on device** to keep it. Each look builds an ordinary scene, so it is the same data as the Advanced editor and JSON view. If you change the layout in Advanced, Simple mode shows it as a "custom layout" and asks before a look replaces it.
 
-The rest of this page describes **Advanced** mode (the full layout editor).
+Since app version 1.5.0 this is the only mode: the Advanced layout editor and the JSON view were removed. The rest of this page describes the old Advanced editor and is kept only as history of the scene format.
 
 Open the **Display** tab. It works without a board; your layout is kept on this computer (browser storage) even if you disconnect or reload.
 

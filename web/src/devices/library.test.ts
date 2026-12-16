@@ -92,8 +92,8 @@ describe('knob target action and the new widgets', () => {
     expect(describeAction({ type: ActionType.SetTarget, param: 0 })).toMatch(/Knob target.*next|knob/i);
     expect(shortAction({ type: ActionType.SetTarget, param: 2 })).toBe('knob: AC'); expect(shortAction({ type: ActionType.SetTarget, param: 0 })).toBe('knob: next');
   });
-  it('accepts the PC stats and YouTube widgets (6 and 7) but not 8', () => {
+  it('accepts the PC stats and YouTube widgets (6 and 7) and Snake (8) but not 9', () => {
     expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 6 })).toBe(true); expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 7 })).toBe(true);
-    expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 8 })).toBe(false);
+    expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 8 })).toBe(true); expect(actionValid({ type: ActionType.ShowWidget, param: (10 << 8) | 9 })).toBe(false);
   });
 });
