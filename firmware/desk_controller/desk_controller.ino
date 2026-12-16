@@ -19,9 +19,9 @@
 #include "scene.h"
 #include "anim.h"
 
-const uint8_t kFwMajor = 1, kFwMinor = 4, kFwPatch = 2;// M6a: display scenes
+const uint8_t kFwMajor = 1, kFwMinor = 4, kFwPatch = 3;// M6a: display scenes
 // Version marker inside the image: the web app reads it from a firmware file before sending it (keep in step with the numbers above; the self-test checks).
-static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.4.2";
+static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.4.3";
 
 // ---- hardware map ----
 const int kRowPin[2] = {6, 7};               // 0 = TOP, 1 = BOTTOM
@@ -299,11 +299,11 @@ void draw() {
   oled.sendBuffer();
 }
 void setAsleep(bool s) { asleep = s; if (haveOled) { oled.setPowerSave(s ? 1 : 0); } if (!s) draw(); }
-// returns true when this input only woke the display (it must not trigger an action)
+// wakes the display; the input that woke it still does its job (one press is enough). Returns false so callers never swallow it.
 bool touch(bool keepOverlay = false) {
   lastInputAt = millis();
   if (!keepOverlay) endOverlays();
-  if (asleep) { setAsleep(false); return true; }
+  if (asleep) setAsleep(false);
   return false;
 }
 

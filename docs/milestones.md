@@ -61,3 +61,5 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 - Widgets 6 (PC stats) and 7 (YouTube) on the OLED, fed by the tray app over vendor channel 6; YouTube settings (channel + API key, key encrypted by Windows) in the web UI when it runs inside the tray app. Instagram is not included.
 - New key action "Switch what the knob controls" (next / fan / AC / light).
 - A widget preview now wakes the screen. Self-test: 106 PASS (new checks for the action, widget ids, data frames and number formatting). Desktop: `npm test` (6 tests).
+
+- **1.4.3**: one press is enough. When the display is asleep, the key or knob that wakes it now also does its action (before, the first press only woke the screen). Self-test: 107 PASS, 0 failed. Not yet tested by hand on a sleeping board.
