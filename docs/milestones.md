@@ -64,7 +64,7 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 
 - **1.4.3**: one press is enough. When the display is asleep, the key or knob that wakes it now also does its action (before, the first press only woke the screen). Self-test: 107 PASS, 0 failed. Not yet tested by hand on a sleeping board.
 
-- **1.5.0**: Snake game (widget 8). Top 3 / Bottom 2 / Bottom 3 / Bottom 4 = up / left / down / right, hero key closes, knob push = new game. Self-test: 113 PASS, 0 failed; the game was played on the real board (keys sent over serial) and the ready, playing and game-over screens were captured from the OLED. Web app: Snake game in the widget lists (202 tests pass). Not yet tried with real key presses.
+- **1.5.0**: Snake game (widget 8). Top 3 / Bottom 2 / Bottom 3 / Bottom 4 = up / left / down / right, hero key closes, knob push = new game. Self-test: 113 PASS, 0 failed; the game was played on the real board (keys sent over serial) and the ready, playing and game-over screens were captured from the OLED. Web app: Snake game in the widget lists (202 tests pass). Confirmed on the real keys by the owner (D, W, A, S and the hero key respond).
 
 - **One version number (1.5.0).** The `VERSION` file at the repository root is the release version. `node scripts/version.mjs` copies it into the web app and the Windows app and checks that the firmware has the same major.minor (the firmware keeps its own patch number for test builds). The web app header and the tray menu now show it, and `npm run dist` runs the check first. Installer: `remotwa-Setup-1.5.4.exe`.
 
@@ -72,7 +72,7 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 
 - **1.5.2**: the System info widget shows why the board last started ("last start: power on / restart / CRASH / WATCHDOG / BROWNOUT / USB"). Added to find out why the board restarted while the Snake game was shown: the battery reads 3.3 V (0%), and a low supply can make the chip reset itself. Self-test: 113 PASS, 0 failed.
 
-- **1.5.3**: key presses are no longer missed while the screen redraws. Drawing a frame takes about 40 ms, and the game redrew every 50 ms, so the board looked at the keys only about 25 times a second and a quick tap could fall between two looks (my simulated presses never did). Now the game redraws only when the picture changes, and a key counts after 2 looks at least 15 ms apart (before: 4 looks). The earlier theory that the battery caused restarts was wrong: "last start" showed power on with a short up time, which only meant the board had been switched on again. Self-test: 113 PASS, 0 failed. Not yet tried with real key presses.
+- **1.5.3**: key presses are no longer missed while the screen redraws. Drawing a frame takes about 40 ms, and the game redrew every 50 ms, so the board looked at the keys only about 25 times a second and a quick tap could fall between two looks (my simulated presses never did). Now the game redraws only when the picture changes, and a key counts after 2 looks at least 15 ms apart (before: 4 looks). The earlier theory that the battery caused restarts was wrong: "last start" showed power on with a short up time, which only meant the board had been switched on again. Self-test: 113 PASS, 0 failed. Confirmed on the real keys by the owner (D, W, A, S and the hero key respond).
 
 - **1.5.4**: the Next prayer widget now shows the prayer time and the time left big in the middle; the prayer name moved to the right edge of the title line ("~" before it when the clock is approximate). Self-test: 113 PASS, 0 failed.
 
@@ -81,3 +81,5 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 - **Display tab simplified.** The Advanced layout editor and the JSON view are gone, together with the card that switched between them. The Display tab is now only the looks (Simple), the Save / Revert / Capture bar and the widgets. The captured real screen now appears under that bar.
 
 - **One exact version (1.5.4).** The rule is simpler now: the firmware, the web app, the Windows app and the installer all carry exactly the same number, taken from the `VERSION` file. `node scripts/version.mjs` copies it into the apps and fails if the firmware (kFwMajor / kFwMinor / kFwPatch and the REMOTWA-FW marker) differs. To release a change: bump VERSION and the firmware numbers together, run the script, rebuild. Installer: `remotwa-Setup-1.5.4.exe`.
+
+- **Snake confirmed on real keys (1.5.4).** The owner played it with the physical keys: W A S D steer and the hero key closes it.
