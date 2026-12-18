@@ -85,3 +85,9 @@ Moved here from the old README. Release files named `remotwa-0.x.y.bin` below we
 - **Snake confirmed on real keys (1.5.4).** The owner played it with the physical keys: W A S D steer and the hero key closes it.
 
 - **1.5.5: YouTube subscriber count no longer shows a wrong "1M".** The tray app always sent the right number (4,880 in its log), so the board now guards itself: a damaged data frame (wrong length or flags) is thrown away, and a sudden jump in subscribers (more than 5x plus 1000) is not shown until a second frame says the same. The board also prints every YouTube frame it accepts or ignores on the serial port, so a repeat can be traced. Self-test: 114 PASS. Version 1.5.5 everywhere, installer remotwa-Setup-1.5.5.exe.
+
+- **1.5.9: Battery life & gauge fixes + hardware RMT IR boost.**
+  - **Battery gauge:** trimmed-mean ADC sampling (16 samples), ~20 s smoothing + 15 mV percentage hysteresis to eliminate flickering; USB detection (`> 4.24 V`) and `kBatDiodeDropV` (`0.28 V`) compensation for the `1N5819` drop when the divider is on the `5V` side, calibrated to `4.15 V = 100%` under load.
+  - **Power optimizations:** 80 MHz CPU clock, BLE advertising stopped once connected (`links >= 1`), +3 dBm TX power, relaxed BLE connection latency (`latency 6`), dirty-flag OLED rendering, and deep sleep after 5 min idle (`ext1` wake on any key or knob push with `RTC_DATA_ATTR` state retention).
+  - **Hardware RMT IR (all appliances):** switched Fan, AC, and Light IR output from software bit-banging to ESP32-S3 hardware RMT at crystal-locked 38 kHz / 50% duty cycle (zero BLE interrupt jitter), with 1 safe repeat on Samsung AC and idempotent Fan speed/boost codes.
+  - **Skill & self-test:** added `.agents/skills/remotwa-firmware-release/SKILL.md` to enforce firmware version bumps; moved `selfTest()` buffers to `static` storage so all 114 checks pass cleanly. Installer `remotwa-Setup-1.5.9.exe`, firmware `remotwa-1.5.9.bin`.

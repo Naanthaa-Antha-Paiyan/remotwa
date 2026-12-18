@@ -7,6 +7,10 @@
 //   l / r knob left / right, p knob push, s status, w wake display, t toggle test screen.
 // Hold the RED key while powering on to start in the hardware test screen (all keys, knob, battery).
 #include <esp_system.h>
+#include <esp_sleep.h>
+#include <driver/gpio.h>
+#include <driver/rtc_io.h>
+#include <math.h>
 #include <Arduino.h>
 #include <Wire.h>
 #include <U8g2lib.h>
@@ -20,9 +24,9 @@
 #include "scene.h"
 #include "anim.h"
 
-const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 5;// M6a: display scenes
+const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 9;// M6a: display scenes
 // Version marker inside the image: the web app reads it from a firmware file before sending it (keep in step with the numbers above; the self-test checks).
-static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.5";
+static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.9";
 
 // ---- hardware map ----
 const int kRowPin[2] = {6, 7};               // 0 = TOP, 1 = BOTTOM
@@ -56,15 +60,27 @@ struct KeyState { bool raw, held; uint8_t stable; uint32_t pressedAt; bool holdF
 KeyState ks[kNumKeys + 1];                   // index 9 = knob push
 bool keyTested[kNumKeys + 1];
 
-// ---- display ----
+// ---- display & power ----
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
-bool haveOled = false, asleep = false, testScreen = false;
+bool haveOled = false, asleep = false, testScreen = false, oledDirty = true;
 uint32_t lastInputAt = 0, gLoopsPerSec = 0, gWorstGapMs = 0;
-float gVolts = 0; int gPct = 0;
+const uint32_t kDeepSleepIdleMs = 5UL * 60000UL;   // enter deep sleep after 5 min without user input (wakes on any key or knob push)
+const float kBatDiodeDropV = 0.28f;                // compensates for 1N5819 drop when divider is on the 5V side; set 0.0f if moved before the diode
+bool gUsbPower = false;
+float gRawVolts = 0, gVolts = 0, gPctVolts = 0; int gPct = 0;
 long knobPos = 0; bool knobCwSeen = false, knobCcwSeen = false;
 
+struct RtcState { uint32_t magic; bool fanOn, acOn, lightOn; uint8_t fanIdx, acTemp, active; char lastLabel[32]; };
+RTC_DATA_ATTR RtcState rtcState;
+const uint32_t kRtcMagic = 0x524D5732;
+Action pendingWakeAct = {A_NONE, 0};
+uint32_t pendingWakeUntil = 0;
+inline bool isHidAction(const Action& a) {
+  return a.type == A_KEY_COMBO || a.type == A_MEDIA || a.type == A_OPEN_APP || a.type == A_TYPE_TEXT || a.type == A_TYPE_SECRET;
+}
+
 struct Pt { float v; int pct; };
-const Pt kCurve[] = {{4.20f,100},{4.11f,90},{4.02f,80},{3.95f,70},{3.87f,60},{3.84f,50},{3.80f,40},{3.77f,30},{3.73f,20},{3.69f,10},{3.61f,5},{3.50f,0}};
+const Pt kCurve[] = {{4.15f,100},{4.08f,90},{4.00f,80},{3.93f,70},{3.87f,60},{3.83f,50},{3.79f,40},{3.75f,30},{3.71f,20},{3.66f,10},{3.58f,5},{3.45f,0}};
 int percentFromVolts(float v) {
   const int n = sizeof(kCurve) / sizeof(kCurve[0]);
   if (v >= kCurve[0].v) return 100;
@@ -77,9 +93,26 @@ int percentFromVolts(float v) {
   return 0;
 }
 float readBatteryVolts() {
-  uint32_t sum = 0;
-  for (int i = 0; i < 32; i++) { sum += analogReadMilliVolts(kBatPin); delayMicroseconds(200); }
-  return (sum / 32.0f) / 1000.0f * 2.0f;   // two equal 220k resistors halve the voltage
+  uint32_t s[16];
+  for (int i = 0; i < 16; i++) { s[i] = analogReadMilliVolts(kBatPin); delayMicroseconds(150); }
+  for (int i = 1; i < 16; i++) { uint32_t x = s[i]; int j = i - 1; while (j >= 0 && s[j] > x) { s[j + 1] = s[j]; j--; } s[j + 1] = x; }
+  uint32_t sum = 0; for (int i = 4; i < 12; i++) sum += s[i];   // trimmed mean: drops top 4 and bottom 4 spikes
+  return (sum / 8.0f) / 1000.0f * 2.0f;
+}
+void updateBattery(bool snap) {
+  float raw = readBatteryVolts();
+  gRawVolts = raw;
+  bool usb = raw > 4.24f;                                       // ESP32 5V pin sits at ~4.4 V on USB-C (above any single Li-ion cell)
+  gUsbPower = usb;
+  float v = usb ? raw : raw + kBatDiodeDropV;
+  if (snap || fabsf(v - gVolts) > 0.20f) {
+    gVolts = v; gPct = percentFromVolts(gVolts); gPctVolts = gVolts; oledDirty = true; return;
+  }
+  gVolts = gVolts * 0.90f + v * 0.10f;
+  int np = percentFromVolts(gVolts);
+  if (np != gPct && (fabsf(gVolts - gPctVolts) >= 0.015f || abs(np - gPct) >= 4 || (np == 100 && gVolts >= kCurve[0].v))) {
+    gPct = np; gPctVolts = gVolts; oledDirty = true;
+  }
 }
 
 // ---- knob: interrupt-driven quadrature decoder ----
@@ -176,19 +209,20 @@ void overlayTick() {
   if (Ble::links == 0) connectedSince = 0;
   if (Widgets::Timer::justFinished()) {                    // the timer reaching zero wakes the screen and shows itself until you press something
     lastInputAt = millis(); if (asleep) setAsleep(false);
-    ovStart(Widgets::W_TIMER, 60); cycleIdx = 0; Serial.println("timer finished");
+    ovStart(Widgets::W_TIMER, 60); cycleIdx = 0; oledDirty = true; Serial.println("timer finished");
   }
   if (ovReq.kind) {
     OvReq r = ovReq; ovReq.kind = 0;
     if (!haveOled || testScreen) { /* nothing to show */ }
-    else if (r.kind == 1) { if (r.id >= 1 && r.id <= Widgets::kNumWidgets) { cycleIdx = 0; ovStart(r.id, r.sec); } }
+    else if (r.kind == 1) { if (r.id >= 1 && r.id <= Widgets::kNumWidgets) { cycleIdx = 0; ovStart(r.id, r.sec); oledDirty = true; } }
     else {                                                 // cycle: next non-empty slot, or back to the normal screen after the last
       int next = 0; for (int s = cycleIdx + 1; s <= 3; s++) if (config.widget[s - 1]) { next = s; break; }
       if (next) { cycleIdx = next; ovStart(config.widget[next - 1], r.sec); } else ovStop();
+      oledDirty = true;
     }
   }
-  if (ovWidget == Widgets::W_SNAKE) { Snake::tick(millis()); if (millis() - Snake::lastInput > 60000UL) ovStop(); }
-  if (ovWidget && ((ovUntil && (int32_t)(millis() - ovUntil) >= 0) || asleep || testScreen)) ovStop();
+  if (ovWidget == Widgets::W_SNAKE) { Snake::tick(millis()); if (millis() - Snake::lastInput > 60000UL) { ovStop(); oledDirty = true; } }
+  if (ovWidget && ((ovUntil && (int32_t)(millis() - ovUntil) >= 0) || asleep || testScreen)) { ovStop(); oledDirty = true; }
 }
 
 // ---- animation: playback and upload ----
@@ -216,7 +250,7 @@ void animTick() {
     else { animForced = true; animForcedUntil = animRequestSec ? millis() + (uint32_t)animRequestSec * 1000UL : 0; Anim::stopPlay(); }
   }
   bool want = animWanted();
-  if (!want) { if (animActive) { Anim::stopPlay(); animActive = false; } return; }
+  if (!want) { if (animActive) { Anim::stopPlay(); animActive = false; oledDirty = true; } return; }
   if (!Anim::playing && !Anim::startPlay()) { Anim::info.present = false; return; }
   animActive = true;
   if ((int32_t)(millis() - Anim::nextAt) < 0) return;
@@ -310,10 +344,11 @@ void draw() {
   else { Scene::Vars v; fillVars(v); Scene::render(oled, sceneBuf, v); }
   oled.sendBuffer();
 }
-void setAsleep(bool s) { asleep = s; if (haveOled) { oled.setPowerSave(s ? 1 : 0); } if (!s) draw(); }
+void setAsleep(bool s) { asleep = s; if (haveOled) { oled.setPowerSave(s ? 1 : 0); } if (!s) { oledDirty = true; draw(); } }
 // wakes the display; the input that woke it still does its job (one press is enough). Returns false so callers never swallow it.
 bool touch(bool keepOverlay = false) {
   lastInputAt = millis();
+  oledDirty = true;
   if (!keepOverlay) endOverlays();
   if (asleep) setAsleep(false);
   return false;
@@ -336,6 +371,7 @@ void snakeKey(int id) {
   else if (id == 8) { ovStop(); Serial.println("snake: closed"); }
 }
 void keyDown(int id, bool simulated) {
+  oledDirty = true;
   if (snakeOwns(id)) {
     lastInputAt = millis(); ks[id].swallowed = true; ks[id].pressedAt = millis(); ks[id].holdFired = false; keyTested[id] = true;
     Serial.printf("%sKEY %d down (snake)\n", simulated ? "[sim] " : "", id);
@@ -350,17 +386,20 @@ void keyDown(int id, bool simulated) {
   if (config.keys[id].hold.type == A_NONE) keyAction(config.keys[id].press);
 }
 void keyUp(int id) {
+  oledDirty = true;
   Ble::event2(EV_KEY_UP, id);
   if (testScreen || ks[id].swallowed || id >= kNumKeys) return;
   if (config.keys[id].hold.type != A_NONE && !ks[id].holdFired) keyAction(config.keys[id].press);   // short press fires on release
 }
 void keyHeld(int id) {
+  oledDirty = true;
   if (testScreen || ks[id].swallowed || id >= kNumKeys) return;
   Serial.printf("KEY %d held\n", id);
   Ble::event2(EV_KEY_HOLD, id);
   keyAction(config.keys[id].hold);
 }
 void knobPushDown() {
+  oledDirty = true;
   if (snakeUi()) { lastInputAt = millis(); ks[9].swallowed = true; keyTested[9] = true; Ble::event2(EV_KNOB_PUSH, 0); if (Snake::phase == Snake::OVER) Snake::reset(millis()); Snake::lastInput = millis(); return; }
   bool timerUi = ovWidget == Widgets::W_TIMER && !asleep && !testScreen;          // while the timer shows, the knob is its remote
   bool swallow = touch(timerUi); keyTested[9] = true; ks[9].swallowed = swallow;
@@ -370,6 +409,7 @@ void knobPushDown() {
   if (!testScreen && !swallow) knobPush();
 }
 void knobMoved(int d) {
+  oledDirty = true;
   if (d > 0) knobCwSeen = true; else knobCcwSeen = true;
   knobPos += d;
   Ble::event2(EV_KNOB, (uint8_t)(int8_t)(d > 0 ? 1 : -1));
@@ -404,6 +444,7 @@ void scanKeys() {
 }
 
 void bleIrSent(const char* label) {
+  oledDirty = true;
   uint8_t b[24]; b[0] = EV_IR_SENT; size_t n = strlen(label); if (n > 20) n = 20; memcpy(b + 1, label, n); Ble::event(b, n + 1);
 }
 void buildState(uint8_t* b) {          // 12 bytes, layout in docs/ble-protocol.md
@@ -417,7 +458,7 @@ void pushState(bool force) {
   static uint8_t last[12]; static uint32_t lastAt = 0;
   uint8_t b[12]; buildState(b);
   bool changed = memcmp(b, last, 11) != 0 || force;      // queue length (byte 11) alone does not trigger a notify
-  if (changed || millis() - lastAt > 5000) { memcpy(last, b, 12); lastAt = millis(); Ble::setState(b, 12, true); }
+  if (changed || (!asleep && millis() - lastAt > 5000)) { memcpy(last, b, 12); lastAt = millis(); Ble::setState(b, 12, true); }
 }
 void sendResult(uint8_t code) { uint8_t b[3] = {EV_CONFIG_RESULT, code, config.version}; Ble::event(b, 3); Serial.printf("config write result: %d\n", code); }
 void sendAck(uint8_t op, uint8_t status) { uint8_t b[3] = {EV_CMD_ACK, op, status}; Ble::event(b, 3); }
@@ -475,12 +516,12 @@ void handleBle() {
   else if (cmd == CMD_PREVIEW_WIDGET) {
     uint8_t id = Ble::cmdArg[0];
     if (Ble::cmdArgLen < 1 || id < 1 || id > Widgets::kNumWidgets || !haveOled) sendAck(cmd, 4);
-    else { lastInputAt = millis(); if (asleep) setAsleep(false); cycleIdx = 0; ovStart(id, 20); sendAck(cmd, 0); }   // the screen wakes for a preview
+    else { lastInputAt = millis(); if (asleep) setAsleep(false); cycleIdx = 0; ovStart(id, 20); oledDirty = true; sendAck(cmd, 0); }   // the screen wakes for a preview
   }
-  else if (cmd == CMD_CAPTURE) { captureNext = 0; sendAck(cmd, haveOled ? 0 : 3); }
-  else if (cmd == CMD_SAVE) { bool ok = saveConfig(); Serial.printf("config saved: %d\n", ok); sendAck(cmd, ok ? 0 : 1); }
-  else if (cmd == CMD_RESET_DEFAULTS) { config = defaultConfig(); publishConfig(); applyDisplaySettings(); bool ok = saveConfig(); Serial.println("config reset to defaults"); sendAck(cmd, ok ? 0 : 1); }
-  else if (cmd == CMD_RELOAD) { Config n; bool ok = loadConfig(&n); if (!ok) n = defaultConfig(); config = n; publishConfig(); applyDisplaySettings(); sendAck(cmd, ok ? 0 : 2); }
+  else if (cmd == CMD_CAPTURE) { lastInputAt = millis(); captureNext = 0; sendAck(cmd, haveOled ? 0 : 3); }
+  else if (cmd == CMD_SAVE) { lastInputAt = millis(); bool ok = saveConfig(); Serial.printf("config saved: %d\n", ok); sendAck(cmd, ok ? 0 : 1); }
+  else if (cmd == CMD_RESET_DEFAULTS) { lastInputAt = millis(); config = defaultConfig(); publishConfig(); applyDisplaySettings(); bool ok = saveConfig(); oledDirty = true; Serial.println("config reset to defaults"); sendAck(cmd, ok ? 0 : 1); }
+  else if (cmd == CMD_RELOAD) { lastInputAt = millis(); Config n; bool ok = loadConfig(&n); if (!ok) n = defaultConfig(); config = n; publishConfig(); applyDisplaySettings(); oledDirty = true; sendAck(cmd, ok ? 0 : 2); }
   else if (cmd == CMD_SET_NAME) {
     if (Ble::cmdArgLen == 0) { prefs.begin("deck", false); prefs.remove("devname"); prefs.end(); Serial.println("device name reset to remotwa (applies after restart)"); sendAck(cmd, 0); }
     else if (!Ble::nameValid(Ble::cmdArg, Ble::cmdArgLen)) sendAck(cmd, 4);
@@ -495,13 +536,15 @@ void handleBle() {
 }
 
 // compares configs by their encoding (struct memcmp would include uninitialised padding bytes)
-bool sameCfg(const Config& a, const Config& b) { uint8_t x[kConfigBytes], y[kConfigBytes]; encodeConfig(a, x); encodeConfig(b, y); return memcmp(x, y, kConfigBytes) == 0; }
+bool sameCfg(const Config& a, const Config& b) { static uint8_t x[kConfigBytes], y[kConfigBytes]; encodeConfig(a, x); encodeConfig(b, y); return memcmp(x, y, kConfigBytes) == 0; }
 
 // on-device self-test of the codec (no host compiler on this machine)
 void selfTest() {
   int fails = 0;
   auto check = [&](const char* name, bool ok) { Serial.printf("  %s: %s\n", ok ? "PASS" : "FAIL", name); if (!ok) fails++; };
-  uint8_t b[kConfigMaxBytes]; Config d = defaultConfig(), o;
+  static uint8_t b[kConfigMaxBytes], v[kConfigBytes];
+  static Config d, o, m, bad;
+  d = defaultConfig();
   size_t n = encodeConfig(d, b);
   check("encoded length == 361", n == kConfigBytes && n == 361);
   { char want[24]; snprintf(want, sizeof want, "REMOTWA-FW:%d.%d.%d", kFwMajor, kFwMinor, kFwPatch); check("version marker matches the version numbers", strcmp(kFwMarker, want) == 0); }
@@ -510,7 +553,7 @@ void selfTest() {
   check("update percent", FwUpdate::percent(50, 200) == 25 && FwUpdate::percent(0, 0) == 0 && FwUpdate::percent(200, 200) == 100);
   check("device name rules", Ble::nameValid((const uint8_t*)"remotwa", 7) && Ble::nameValid((const uint8_t*)"Desk 2", 6) && !Ble::nameValid((const uint8_t*)" x", 2) && !Ble::nameValid((const uint8_t*)"x ", 2) && !Ble::nameValid((const uint8_t*)"", 0) && !Ble::nameValid((const uint8_t*)"12345678901234567", 17) && !Ble::nameValid((const uint8_t*)"a\x01", 2));
   check("round trip default", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(d, o));
-  Config m = d; m.keys[0].press = {A_FAN_SPEED, 5}; m.knob[2].step = -3; m.macros[2].n = 3; m.macros[2].steps[0] = {A_MACRO, 1}; m.holdMs = 1200; m.sleepSec = 0;
+  m = d; m.keys[0].press = {A_FAN_SPEED, 5}; m.knob[2].step = -3; m.macros[2].n = 3; m.macros[2].steps[0] = {A_MACRO, 1}; m.holdMs = 1200; m.sleepSec = 0;
   n = encodeConfig(m, b);
   check("round trip modified", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(m, o));
   n = encodeConfig(d, b); b[20] ^= 0x01;
@@ -518,7 +561,7 @@ void selfTest() {
   n = encodeConfig(d, b);
   check("truncated -> length error", decodeConfig(b, n - 1, &o) == CODEC_LENGTH);
   check("too long -> length error", decodeConfig(b, n + 1, &o) == CODEC_LENGTH);
-  Config bad = d; bad.keys[4].press = {A_FAN_SPEED, 9}; n = encodeConfig(bad, b);
+  bad = d; bad.keys[4].press = {A_FAN_SPEED, 9}; n = encodeConfig(bad, b);
   check("fan speed 9 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
   bad = d; bad.keys[4].press = {(ActionType)99, 0}; n = encodeConfig(bad, b);
   check("unknown action -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
@@ -531,24 +574,21 @@ void selfTest() {
   n = encodeConfig(d, b); b[0] = 9; uint16_t c = crc16(b, n - 2); b[n - 2] = c & 0xFF; b[n - 1] = c >> 8;
   check("format version 9 -> format error", decodeConfig(b, n, &o) == CODEC_FORMAT);
   // format 1 (134 bytes, no text slots) still loads; keyboard actions and text slots round trip
-  { uint8_t v1[kConfigBytes]; encodeConfig(d, v1); size_t l1 = kConfigBytesV1; v1[0] = 1;
-    uint16_t c1 = crc16(v1, l1 - 2); v1[l1 - 2] = c1 & 0xFF; v1[l1 - 1] = c1 >> 8;
-    // format 2 (4 text slots, 234 bytes)
-    { uint8_t v2[kConfigBytes]; encodeConfig(d, v2); v2[0] = 2;
-      memset(v2 + kConfigBytesV1 - 2, 0, 100); size_t l2 = kConfigBytesV2; uint16_t c2 = crc16(v2, l2 - 2); v2[l2 - 2] = c2 & 0xFF; v2[l2 - 1] = c2 >> 8;
-      check("format 2 (234 bytes) migrates", decodeConfig(v2, l2, &o) == CODEC_OK && sameCfg(d, o)); }
-    { uint8_t v3[kConfigBytes]; encodeConfig(d, v3); v3[0] = 3; size_t l3 = kConfigBytesV3; uint16_t c3 = crc16(v3, l3 - 2); v3[l3 - 2] = c3 & 0xFF; v3[l3 - 1] = c3 >> 8;
-      check("format 3 (334 bytes) migrates", decodeConfig(v3, l3, &o) == CODEC_OK && sameCfg(d, o) && o.contrast == 207 && o.rotate180 == 0); }
-    { uint8_t v4[kConfigBytes]; encodeConfig(d, v4); v4[0] = 4; size_t l4 = kConfigBytesV4; uint16_t c4 = crc16(v4, l4 - 2); v4[l4 - 2] = c4 & 0xFF; v4[l4 - 1] = c4 >> 8;
-      check("format 4 (336 bytes) migrates, knob follows target", decodeConfig(v4, l4, &o) == CODEC_OK && sameCfg(d, o) && o.knobMode == 0 && o.knobCw.type == A_NONE); }
-    check("format 1 (134 bytes) migrates", decodeConfig(v1, l1, &o) == CODEC_OK && sameCfg(d, o)); }
+  { encodeConfig(d, v); size_t l1 = kConfigBytesV1; v[0] = 1; uint16_t c1 = crc16(v, l1 - 2); v[l1 - 2] = c1 & 0xFF; v[l1 - 1] = c1 >> 8;
+    check("format 1 (134 bytes) migrates", decodeConfig(v, l1, &o) == CODEC_OK && sameCfg(d, o));
+    encodeConfig(d, v); v[0] = 2; memset(v + kConfigBytesV1 - 2, 0, 100); size_t l2 = kConfigBytesV2; uint16_t c2 = crc16(v, l2 - 2); v[l2 - 2] = c2 & 0xFF; v[l2 - 1] = c2 >> 8;
+    check("format 2 (234 bytes) migrates", decodeConfig(v, l2, &o) == CODEC_OK && sameCfg(d, o));
+    encodeConfig(d, v); v[0] = 3; size_t l3 = kConfigBytesV3; uint16_t c3 = crc16(v, l3 - 2); v[l3 - 2] = c3 & 0xFF; v[l3 - 1] = c3 >> 8;
+    check("format 3 (334 bytes) migrates", decodeConfig(v, l3, &o) == CODEC_OK && sameCfg(d, o) && o.contrast == 207 && o.rotate180 == 0);
+    encodeConfig(d, v); v[0] = 4; size_t l4 = kConfigBytesV4; uint16_t c4 = crc16(v, l4 - 2); v[l4 - 2] = c4 & 0xFF; v[l4 - 1] = c4 >> 8;
+    check("format 4 (336 bytes) migrates, knob follows target", decodeConfig(v, l4, &o) == CODEC_OK && sameCfg(d, o) && o.knobMode == 0 && o.knobCw.type == A_NONE); }
   { // widgets: format 5 migration, format 6 round trip, validation
-    uint8_t v5[kConfigBytes]; encodeConfig(d, v5); v5[0] = 5; size_t l5 = kConfigBytesV5; uint16_t c5 = crc16(v5, l5 - 2); v5[l5 - 2] = c5 & 0xFF; v5[l5 - 1] = c5 >> 8;
-    check("format 5 (346 bytes) migrates with widget defaults", decodeConfig(v5, l5, &o) == CODEC_OK && sameCfg(d, o) && o.widget[0] == 1 && o.prayer[0] == 0xFFFF && o.clock24 == 1);
-    Config wc = d; wc.widget[0] = 3; wc.widget[1] = 2; wc.widget[2] = 0; wc.clock24 = 0; wc.clockSeconds = 1; wc.prayer[0] = 5 * 60 + 12; wc.prayer[2] = 15 * 60 + 40; wc.prayer[4] = 1439;
+    encodeConfig(d, v); v[0] = 5; size_t l5 = kConfigBytesV5; uint16_t c5 = crc16(v, l5 - 2); v[l5 - 2] = c5 & 0xFF; v[l5 - 1] = c5 >> 8;
+    check("format 5 (346 bytes) migrates with widget defaults", decodeConfig(v, l5, &o) == CODEC_OK && sameCfg(d, o) && o.widget[0] == 1 && o.prayer[0] == 0xFFFF && o.clock24 == 1);
+    Config& wc = m; wc = d; wc.widget[0] = 3; wc.widget[1] = 2; wc.widget[2] = 0; wc.clock24 = 0; wc.clockSeconds = 1; wc.prayer[0] = 5 * 60 + 12; wc.prayer[2] = 15 * 60 + 40; wc.prayer[4] = 1439;
     wc.keys[0].press = {A_SHOW_WIDGET, (int16_t)((10 << 8) | 3)}; wc.keys[1].press = {A_CYCLE_WIDGETS, 15}; wc.keys[2].press = {A_COUNTDOWN, 25}; wc.keys[2].hold = {A_COUNTDOWN, 0};
     n = encodeConfig(wc, b); check("widget config round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(wc, o) && o.prayer[2] == 940 && o.widget[1] == 2);
-    Config wb = wc; wb.widget[0] = 9; n = encodeConfig(wb, b); check("widget id 9 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
+    Config& wb = bad; wb = wc; wb.widget[0] = 9; n = encodeConfig(wb, b); check("widget id 9 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.prayer[1] = 1440; n = encodeConfig(wb, b); check("prayer 24:00 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, (int16_t)((61 << 8) | 1)}; n = encodeConfig(wb, b); check("show widget 61 s -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[0].press = {A_SHOW_WIDGET, 0}; n = encodeConfig(wb, b); check("show widget id 0 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
@@ -559,7 +599,8 @@ void selfTest() {
     { Target keep = active; active = T_NONE; execute({A_SET_TARGET, 0}, true); bool a1 = active == T_FAN; execute({A_SET_TARGET, 0}, true); bool a2 = active == T_AC; execute({A_SET_TARGET, 0}, true); bool a3 = active == T_LIGHT;
       execute({A_SET_TARGET, 0}, true); bool a4 = active == T_FAN; execute({A_SET_TARGET, 2}, false); bool a5 = active == T_AC; active = keep;
       check("switch target: next cycles fan > AC > light > fan, a number picks one", a1 && a2 && a3 && a4 && a5); }
-    { using namespace Widgets::Data; Pc keepPc = pc; Yt keepYt = yt;                 // the test feeds fake numbers: put the real ones back afterwards
+    { using namespace Widgets::Data; Pc keepPc = pc; Yt keepYt = yt; uint32_t keepPend = ytPendingSubs;
+      yt.have = false; ytPendingSubs = 0;
       uint8_t pcf[5] = {1, 12, 55, 80, 255}; bool ok1 = apply(pcf, 5, 1000) && pc.have && pc.cpu == 12 && pc.ram == 55 && pc.disk == 80 && pc.gpu == 255 && pc.at == 1000;
       uint8_t ytf[20] = {2, 4, 0x40, 0x42, 0x0F, 0, 0xE8, 0x03, 0, 0, 0x0A, 0, 0, 0, 5, 'H', 'e', 'l', 'l', 'o'}; bool ok2 = apply(ytf, 20, 2000) && yt.have && yt.subs == 1000000UL && yt.views == 1000 && yt.likes == 10 && strcmp(yt.title, "Hello") == 0 && (yt.flags & 4);
       bool ok3 = !apply(pcf, 3, 0) && !apply(ytf, 10, 0) && !apply(ytf, 0, 0); uint8_t bad[2] = {9, 0}; ok3 = ok3 && !apply(bad, 2, 0);
@@ -575,7 +616,7 @@ void selfTest() {
         bool s4 = !apply(y4, 16, 40) && yt.subs == 4913;                           // title length does not fit the frame: thrown away
         bool s5 = !apply(y2, 15, 50) && apply(y2, 15, 60) && yt.subs == 1000000UL;  // a real jump is shown once it is seen twice in a row
         check("YouTube: a one-off jump in subscribers is held back, damaged frames are dropped", s1 && s2 && s3 && s4 && s5); }
-      pc = keepPc; yt = keepYt; }
+      pc = keepPc; yt = keepYt; ytPendingSubs = keepPend; }
     wb = wc; wb.keys[2].press = {A_COUNTDOWN, 181}; n = encodeConfig(wb, b); check("countdown 181 min -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     wb = wc; wb.keys[1].press = {A_FAN_TOGGLE, 2}; n = encodeConfig(wb, b); check("fan toggle speed 2 -> valid, round trips", decodeConfig(b, n, &o) == CODEC_OK && o.keys[1].press.type == A_FAN_TOGGLE && o.keys[1].press.param == 2);
     wb = wc; wb.keys[1].press = {A_FAN_TOGGLE, 0}; n = encodeConfig(wb, b); check("fan toggle speed 0 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
@@ -657,11 +698,11 @@ void selfTest() {
       check("snake: speeds up with the score, with a limit", s0 && s20 && smin);
     }
   }
-  { Config ko = d; ko.knobMode = 4; ko.knobCw = {A_MEDIA, 1}; ko.knobCcw = {A_MEDIA, 2}; ko.knobPush = {A_MEDIA, 3};
+  { Config& ko = m; ko = d; ko.knobMode = 4; ko.knobCw = {A_MEDIA, 1}; ko.knobCcw = {A_MEDIA, 2}; ko.knobPush = {A_MEDIA, 3};
     n = encodeConfig(ko, b); check("knob override round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(ko, o) && o.knobMode == 4 && o.knobCcw.param == 2);
-    Config bk = ko; bk.knobMode = 5; n = encodeConfig(bk, b); check("knob mode 5 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
+    Config& bk = bad; bk = ko; bk.knobMode = 5; n = encodeConfig(bk, b); check("knob mode 5 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     bk = ko; bk.knobCw = {A_MEDIA, 9}; n = encodeConfig(bk, b); check("knob override with bad action -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID); }
-  Config kb = d; kb.keys[0].press = {A_KEY_COMBO, (int16_t)((Hid::kCtrl | Hid::kShift) << 8 | 0x10)}; kb.keys[1].press = {A_MEDIA, 5};
+  Config& kb = m; kb = d; kb.keys[0].press = {A_KEY_COMBO, (int16_t)((Hid::kCtrl | Hid::kShift) << 8 | 0x10)}; kb.keys[1].press = {A_MEDIA, 5};
   kb.keys[2].press = {A_OPEN_APP, 0}; kb.texts[0].len = 6; memcpy(kb.texts[0].s, "chrome", 6);
   n = encodeConfig(kb, b);
   check("keyboard actions + text round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(kb, o));
@@ -670,10 +711,10 @@ void selfTest() {
   bad = kb; bad.texts[0].s[2] = 7; n = encodeConfig(bad, b);
   check("control char in text -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
   { uint8_t mo, ke; check("ascii mapping", Hid::asciiToKey('A', &mo, &ke) && mo == Hid::kShift && ke == 0x04 && Hid::asciiToKey('0', &mo, &ke) && ke == 0x27 && !Hid::asciiToKey('\n', &mo, &ke)); }
-  { Config dc = d; dc.contrast = 40; dc.rotate180 = 1; dc.keys[0].press = {A_SHOW_MESSAGE, (int16_t)((5 << 8) | 2)}; n = encodeConfig(dc, b);
+  { Config& dc = m; dc = d; dc.contrast = 40; dc.rotate180 = 1; dc.keys[0].press = {A_SHOW_MESSAGE, (int16_t)((5 << 8) | 2)}; n = encodeConfig(dc, b);
     check("display settings + show-message round trip", decodeConfig(b, n, &o) == CODEC_OK && sameCfg(dc, o) && o.contrast == 40 && o.rotate180 == 1);
     bad = dc; bad.keys[0].press = {A_SHOW_MESSAGE, (int16_t)((0 << 8) | 2)}; n = encodeConfig(bad, b); check("show message for 0 s -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
-    { Config pa = d; pa.keys[1].press = {A_PLAY_ANIMATION, 0}; n = encodeConfig(pa, b); check("play animation (until input) valid", decodeConfig(b, n, &o) == CODEC_OK && o.keys[1].press.type == A_PLAY_ANIMATION);
+    { Config& pa = bad; pa = d; pa.keys[1].press = {A_PLAY_ANIMATION, 0}; n = encodeConfig(pa, b); check("play animation (until input) valid", decodeConfig(b, n, &o) == CODEC_OK && o.keys[1].press.type == A_PLAY_ANIMATION);
       pa.keys[1].press = {A_PLAY_ANIMATION, 61}; n = encodeConfig(pa, b); check("play animation 61 s -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID); }
     bad = dc; bad.keys[0].press = {A_SHOW_MESSAGE, (int16_t)((31 << 8) | 2)}; n = encodeConfig(bad, b); check("show message for 31 s -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID);
     bad = dc; bad.rotate180 = 2; n = encodeConfig(bad, b); check("rotate 2 -> invalid", decodeConfig(b, n, &o) == CODEC_INVALID); }
@@ -692,7 +733,8 @@ void selfTest() {
     memcpy(sb, kDefaultScene, sl); sb[2] = 0; cs = crc16(sb, sl - 2); sb[sl - 2] = cs & 0xFF; sb[sl - 1] = cs >> 8; check("scene with 0 pages -> invalid", Scene::validate(sb, sl) == CODEC_INVALID);
     check("oversized scene -> too long", Scene::validate(sb, Scene::kMaxBytes + 1) == CODEC_TOO_LONG); }
   // NVS persistence round trip (restores the live config afterwards)
-  Config keep = config; config = m; bool saved = saveConfig(); Config back; bool loaded = loadConfig(&back);
+  static Config keep, back;
+  keep = config; config = m; bool saved = saveConfig(); bool loaded = loadConfig(&back);
   check("NVS save+load", saved && loaded && sameCfg(m, back));
   config = keep; saveConfig();
   { size_t keepLen = sceneLen; static uint8_t keepScene[Scene::kMaxBytes]; memcpy(keepScene, sceneBuf, keepLen); bool keepDef = sceneIsDefault;
@@ -701,7 +743,7 @@ void selfTest() {
     resetSavedScene(); check("scene reset -> default", sceneIsDefault && sceneLen == kDefaultSceneLen);
     if (!keepDef) { memcpy(sceneBuf, keepScene, keepLen); sceneLen = keepLen; sceneIsDefault = false; saveScene(); } }
   { // animation: frame decoding and file validation (uses a scratch file, never the stored animation)
-    uint8_t buf[Anim::kFrame]; memset(buf, 0, sizeof buf);
+    static uint8_t buf[Anim::kFrame]; memset(buf, 0, sizeof buf);
     const uint8_t blank[] = {0,255,0,255,0,255,0,255,0,4};
     check("anim blank frame covers 1024", Anim::applyFrame(blank, sizeof blank, buf));
     const uint8_t one[] = {5,0,255,0,255,0,255,0,255,0,3}; memset(buf, 0, sizeof buf);
@@ -723,9 +765,9 @@ void selfTest() {
 }
 
 void printStatus() {
-  Serial.printf("STATE fan=%s spd=%d | ac=%s %dC | light=%s | target=%s | queue=%d sent=%lu | batt %.3fV %d%% | display %s%s | PC keyboard=%s media=%s\n",
+  Serial.printf("STATE fan=%s spd=%d | ac=%s %dC | light=%s | target=%s | queue=%d sent=%lu | batt %.3fV (raw %.3fV%s) %d%% | display %s%s | PC keyboard=%s media=%s\n",
     fanOn ? "on" : "off", fanIdx + 1, acIsOn ? "on" : "off", acTemp, lightOn ? "on" : "off", targetName(knobTarget()),
-    queuePending(), (unsigned long)sentCount, gVolts, gPct, asleep ? "asleep" : "awake", testScreen ? " (test screen)" : "", Hid::ready() ? "subscribed" : "no", Hid::mediaReady() ? "subscribed" : "no");
+    queuePending(), (unsigned long)sentCount, gVolts, gRawVolts, gUsbPower ? " USB" : "", gPct, asleep ? "asleep" : "awake", testScreen ? " (test screen)" : "", Hid::ready() ? "subscribed" : "no", Hid::mediaReady() ? "subscribed" : "no");
 }
 
 void handleSerial() {
@@ -754,19 +796,88 @@ void handleSerial() {
   }
 }
 
+void releaseWakePins() {
+  gpio_deep_sleep_hold_dis();
+  const int pins[] = {kRowPin[0], kRowPin[1], kColPin[0], kColPin[1], kColPin[2], kColPin[3], kKnobSw, kRedPin};
+  for (int p : pins) { gpio_hold_dis((gpio_num_t)p); rtc_gpio_hold_dis((gpio_num_t)p); rtc_gpio_deinit((gpio_num_t)p); }
+}
+
+void enterDeepSleep() {
+  // Check that no key is currently pulled low before arming ANY_LOW wakeup.
+  for (int r = 0; r < 2; r++) { pinMode(kRowPin[r], OUTPUT); digitalWrite(kRowPin[r], LOW); }
+  delayMicroseconds(60);
+  if (digitalRead(kRedPin) == LOW || digitalRead(kKnobSw) == LOW ||
+      digitalRead(kColPin[0]) == LOW || digitalRead(kColPin[1]) == LOW ||
+      digitalRead(kColPin[2]) == LOW || digitalRead(kColPin[3]) == LOW) {
+    for (int r = 0; r < 2; r++) pinMode(kRowPin[r], INPUT);
+    lastInputAt = millis();
+    return;
+  }
+  Serial.println("entering deep sleep (press any key or push knob to wake)");
+  Serial.flush();
+  rtcState.magic = kRtcMagic;
+  rtcState.fanOn = fanOn; rtcState.acOn = acIsOn; rtcState.lightOn = lightOn;
+  rtcState.fanIdx = (uint8_t)fanIdx; rtcState.acTemp = acTemp; rtcState.active = (uint8_t)active;
+  snprintf(rtcState.lastLabel, sizeof rtcState.lastLabel, "%s", lastLabel);
+  saveClock();
+  if (haveOled) oled.setPowerSave(1);
+  Ble::stopForSleep();
+  for (int r = 0; r < 2; r++) {
+    pinMode(kRowPin[r], OUTPUT); digitalWrite(kRowPin[r], LOW);
+    gpio_hold_en((gpio_num_t)kRowPin[r]);
+  }
+  gpio_deep_sleep_hold_en();
+  const int wakePins[] = {kColPin[0], kColPin[1], kColPin[2], kColPin[3], kKnobSw, kRedPin};
+  uint64_t mask = 0;
+  for (int p : wakePins) {
+    rtc_gpio_init((gpio_num_t)p);
+    rtc_gpio_set_direction((gpio_num_t)p, RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pullup_en((gpio_num_t)p);
+    rtc_gpio_pulldown_dis((gpio_num_t)p);
+    mask |= (1ULL << p);
+  }
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+  esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_deep_sleep_start();
+}
+
 void setup() {
-  Serial.begin(115200); Serial.setTxTimeoutMs(0);
-  delay(300);
-  config = defaultConfig();
-  bool sceneSaved = loadScene();
-  Anim::begin();
-  bool loadedSaved = loadConfig(&config) || (config = defaultConfig(), false);
+  setCpuFrequencyMhz(80);
+  bool wokeFromDeep = (esp_reset_reason() == ESP_RST_DEEPSLEEP);
+  uint64_t wakeMask = wokeFromDeep ? esp_sleep_get_ext1_wakeup_status() : 0;
+  releaseWakePins();
   for (int r = 0; r < 2; r++) pinMode(kRowPin[r], INPUT);
   for (int c = 0; c < 4; c++) pinMode(kColPin[c], INPUT_PULLUP);
   pinMode(kRedPin, INPUT_PULLUP); pinMode(kKnobSw, INPUT_PULLUP);
   pinMode(kKnobClk, INPUT_PULLUP); pinMode(kKnobDt, INPUT_PULLUP);
+  int wakeKey = -1; bool wakeKnob = false;
+  if (wokeFromDeep) {
+    for (int r = 0; r < 2 && wakeKey < 0; r++) {
+      pinMode(kRowPin[r], OUTPUT); digitalWrite(kRowPin[r], LOW); delayMicroseconds(60);
+      for (int c = 0; c < 4; c++) if (digitalRead(kColPin[c]) == LOW) { wakeKey = r * 4 + c; break; }
+      pinMode(kRowPin[r], INPUT);
+    }
+    if (wakeKey < 0 && (digitalRead(kRedPin) == LOW || (wakeMask & (1ULL << kRedPin)))) wakeKey = 8;
+    if (digitalRead(kKnobSw) == LOW || (wakeMask & (1ULL << kKnobSw))) wakeKnob = true;
+  }
+
+  Serial.begin(115200); Serial.setTxTimeoutMs(0);
+  if (!wokeFromDeep) delay(300);
+  config = defaultConfig();
+  bool sceneSaved = loadScene();
+  Anim::begin();
+  bool loadedSaved = loadConfig(&config) || (config = defaultConfig(), false);
   analogReadResolution(12); analogSetPinAttenuation(kBatPin, ADC_11db);
   engineBegin(&config);
+  if (wokeFromDeep && rtcState.magic == kRtcMagic) {
+    fanOn = rtcState.fanOn; acIsOn = rtcState.acOn; lightOn = rtcState.lightOn;
+    fanIdx = constrain((int)rtcState.fanIdx, 0, 4);
+    acTemp = constrain((int)rtcState.acTemp, config.acMinTemp, config.acMaxTemp);
+    active = (Target)constrain((int)rtcState.active, 0, 3);
+    snprintf(lastLabel, sizeof lastLabel, "%s", rtcState.lastLabel);
+    if (acIsOn) { ac.setPower(true); ac.setMode(kSamsungAcCool); ac.setTemp(acTemp); }
+    acLastPower = acIsOn; acForceExtended = false;
+  }
   onIrSent = bleIrSent;
   attachInterrupt(digitalPinToInterrupt(kKnobClk), encoderIsr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(kKnobDt), encoderIsr, CHANGE);
@@ -774,19 +885,32 @@ void setup() {
   Wire.begin(43, 44); Wire.beginTransmission(0x3C);
   haveOled = (Wire.endTransmission() == 0);
   if (haveOled) { oled.setBusClock(400000); oled.begin(); applyDisplaySettings(); }
-  testScreen = (digitalRead(kRedPin) == LOW);             // red key held at power-on = hardware test screen
-  gVolts = readBatteryVolts(); gPct = percentFromVolts(gVolts);
+  testScreen = !wokeFromDeep && (digitalRead(kRedPin) == LOW);    // red key held at power-on = hardware test screen
+  updateBattery(true);
   lastInputAt = millis();
   { prefs.begin("deck", true); uint32_t tl = prefs.getUInt("tlast", 0); prefs.end(); int r = Widgets::restoreTime(tl);
     Serial.printf("clock: %s\n", r == 1 ? "kept running through the restart" : r == 2 ? "restored from the last saved time (approximate until the web app connects)" : "not set (the web app sets it when it connects)"); }
-  Serial.printf("desk controller M1 ready. OLED %s. %s. Assumes fan OFF speed 2, AC OFF, light OFF. Config v%d, display timeout %us\n",
-    haveOled ? "found" : "NOT found", testScreen ? "TEST SCREEN (red key held at boot)" : "normal mode", config.version, config.sleepSec);
+  Serial.printf("desk controller M1 ready (%s, 80 MHz). OLED %s. %s. Config v%d, display timeout %us\n",
+    wokeFromDeep ? "wake from deep sleep" : "boot", haveOled ? "found" : "NOT found", testScreen ? "TEST SCREEN (red key held at boot)" : "normal mode", config.version, config.sleepSec);
   { uint8_t cb[kConfigBytes]; size_t cn = encodeConfig(config, cb); uint8_t ai[11]; Anim::infoBytes(ai); static char devName[17] = "remotwa"; prefs.begin("deck", true); if (prefs.getString("devname", devName, sizeof devName) == 0) strcpy(devName, "remotwa"); prefs.end(); if (!Ble::nameValid((const uint8_t*)devName, strlen(devName))) strcpy(devName, "remotwa"); Ble::begin(cb, cn, sceneBuf, sceneLen, ai, devName); Serial.printf("BLE name: %s, pairing lock %s\n", devName, Ble::kRequirePairing ? "ON (passkey on screen)" : "off"); }
   Serial.printf("display scene: %s (%u bytes)\n", sceneSaved ? "loaded from flash" : "built-in default", (unsigned)sceneLen);
   Serial.printf("animation: %s (mode %d, idle %u s)\n", Anim::info.present ? "stored" : "none", Anim::info.mode, Anim::info.idleSec);
   Serial.printf("last start: %s\n", resetReasonText());
   Serial.printf("config: %s. BLE advertising as remotwa (fw %d.%d.%d)\n", loadedSaved ? "loaded from flash" : "defaults", kFwMajor, kFwMinor, kFwPatch);
-  draw();
+  if (wokeFromDeep && wakeKey >= 0 && wakeKey < kNumKeys) {
+    ks[wakeKey].held = true; ks[wakeKey].pressedAt = millis(); ks[wakeKey].holdFired = false; keyTested[wakeKey] = true;
+    const Action& a = config.keys[wakeKey].press;
+    if (config.keys[wakeKey].hold.type == A_NONE) {
+      if (isHidAction(a)) { pendingWakeAct = a; pendingWakeUntil = millis() + 4000; }
+      else keyAction(a);
+    }
+  } else if (wokeFromDeep && wakeKnob) {
+    ks[9].held = true; keyTested[9] = true;
+    Action a = config.knobMode == 4 ? config.knobPush : (knobCtx() ? knobCtx()->push : Action{A_NONE, 0});
+    if (isHidAction(a)) { pendingWakeAct = a; pendingWakeUntil = millis() + 4000; }
+    else knobPush();
+  }
+  oledDirty = true; draw();
 }
 
 void loop() {
@@ -797,6 +921,10 @@ void loop() {
   handleSerial();
   handleBle();
   Ble::keepAdvertising();
+  if (pendingWakeAct.type != A_NONE) {
+    if (Hid::ready()) { Action a = pendingWakeAct; pendingWakeAct = {A_NONE, 0}; execute(a, true); }
+    else if ((int32_t)(millis() - pendingWakeUntil) >= 0) pendingWakeAct = {A_NONE, 0};
+  }
   overlayTick();
   animPump();
   animTick();
@@ -805,10 +933,12 @@ void loop() {
   engineTick();
   Hid::pump(); Ble::pumpVendor();
   { static uint8_t dbuf[64]; size_t dn = Ble::takeData(dbuf); if (dn) { bool ok = Widgets::Data::apply(dbuf, dn, millis());
+      if (ok && (ovWidget == Widgets::W_PCSTATS || ovWidget == Widgets::W_YOUTUBE)) oledDirty = true;
       if (dbuf[0] == 2) { if (ok) Serial.printf("data: YouTube subs %lu views %lu likes %lu\n", (unsigned long)Widgets::Data::yt.subs, (unsigned long)Widgets::Data::yt.views, (unsigned long)Widgets::Data::yt.likes);
         else { Serial.printf("data: YouTube frame ignored (%u bytes, %lu so far):", (unsigned)dn, (unsigned long)Widgets::Data::ytRejected); for (size_t i = 0; i < dn && i < 20; i++) Serial.printf(" %02x", dbuf[i]); Serial.println(); } } } }
-  if (millis() - lastBat > 500) { lastBat = millis(); float v = readBatteryVolts(); gVolts = gVolts * 0.7f + v * 0.3f; gPct = percentFromVolts(gVolts); }
+  if (millis() - lastBat > (asleep ? 10000UL : 2000UL)) { lastBat = millis(); updateBattery(false); }
   static bool pairWas = false; bool pairNow = Ble::pairActive();
+  if (pairNow != pairWas) oledDirty = true;
   if (pairNow && !pairWas) { if (asleep) setAsleep(false); lastInputAt = millis(); }       // a pairing code must be visible
   pairWas = pairNow;
   static uint32_t lastClockSave = 0; if (millis() - lastClockSave > 600000UL) { lastClockSave = millis(); if (!fwOn) saveClock(); }   // every 10 min (only while the time is accurate)
@@ -817,8 +947,18 @@ void loop() {
   if (!asleep && !pairNow && config.sleepSec && !testScreen && millis() - lastInputAt > (uint32_t)config.sleepSec * 1000UL) {
     setAsleep(true); Serial.println("display sleep");
   }
-  { bool game = ovWidget == Widgets::W_SNAKE;      // the game redraws only when the picture changed, so the loop stays fast and no key press is missed
-    if (millis() - lastDraw > (game ? (Snake::dirty ? 15UL : 1000UL) : 150UL)) { lastDraw = millis(); Snake::dirty = false; draw(); } }
+  if (asleep && config.sleepSec && !gUsbPower && !Serial && !fwOn && !pairNow && !testScreen && !animActive && !ovWidget &&
+      Widgets::Timer::st != Widgets::Timer::RUNNING && queuePending() == 0 && Hid::pending() == 0 && pendingWakeAct.type == A_NONE &&
+      millis() - lastInputAt >= kDeepSleepIdleMs) {
+    enterDeepSleep();
+  }
+  if (!asleep && !animActive) {
+    bool game = ovWidget == Widgets::W_SNAKE;      // the game redraws only when the picture changed, so the loop stays fast and no key press is missed
+    bool fastTimer = ovWidget == Widgets::W_TIMER && (Widgets::Timer::st == Widgets::Timer::RUNNING || Widgets::Timer::st == Widgets::Timer::DONE);
+    bool banner = lastLabel[0] && millis() - lastLabelAt < bannerMs;
+    uint32_t period = game ? (Snake::dirty ? 15UL : 1000UL) : fastTimer ? 200UL : banner ? 250UL : 1000UL;
+    if (oledDirty || millis() - lastDraw >= period) { lastDraw = millis(); oledDirty = false; Snake::dirty = false; draw(); }
+  }
   { static uint32_t cnt = 0, sec = 0, worst = 0, prev = 0; uint32_t t = millis(); if (prev && t - prev > worst) worst = t - prev; prev = t; cnt++; if (t - sec >= 1000) { gLoopsPerSec = cnt; gWorstGapMs = worst; cnt = 0; worst = 0; sec = t; } }
-  delay(3);
+  delay(asleep ? 10 : 3);
 }

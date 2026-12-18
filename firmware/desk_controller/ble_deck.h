@@ -101,20 +101,26 @@ inline uint8_t takeCommand() {                          // oldest queued command
 }
 
 class ServerCb : public NimBLEServerCallbacks {
-  // Windows (keyboard) and the web app can both be connected, so keep advertising while connected and count links.
-  void onConnect(NimBLEServer*, NimBLEConnInfo& ci) override { Serial.printf("BLE: connect (links now %d)\n", (int)links + 1); links++; peerHandle = ci.getConnHandle(); connected = true; Hid::linkUp = true; NimBLEDevice::startAdvertising(); }
+  // WebHID shares the keyboard's single BLE link, so stop advertising while connected to save radio power.
+  void onConnect(NimBLEServer*, NimBLEConnInfo& ci) override { Serial.printf("BLE: connect (links now %d)\n", (int)links + 1); links++; peerHandle = ci.getConnHandle(); connected = true; Hid::linkUp = true; }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
     if (links > 0) links--;
     Serial.printf("BLE: disconnect (links now %d)\n", (int)links);
     connected = links > 0;
     if (!connected) { Hid::subs = 0; Hid::linkUp = false; peerHandle = BLE_HS_CONN_HANDLE_NONE; }
     pairUntil = 0;
-    NimBLEDevice::startAdvertising();
+    if (links == 0) NimBLEDevice::startAdvertising();
   }
   void onMTUChange(uint16_t m, NimBLEConnInfo&) override { mtu = m; Serial.printf("BLE: MTU %u\n", (unsigned)m); }
   // The peer (Windows) asks for the passkey: make a fresh random one and put it on the OLED (the main loop draws it).
   uint32_t onPassKeyDisplay() override { uint32_t c = esp_random() % 1000000UL; pairCode = c; pairUntil = millis() + 60000UL; Serial.println("BLE: pairing code shown on the screen"); return c; }
-  void onAuthenticationComplete(NimBLEConnInfo& ci) override { pairUntil = 0; Serial.printf("BLE: pairing %s (encrypted %d, authenticated %d, bonded %d)\n", ci.isEncrypted() ? "ok" : "FAILED", (int)ci.isEncrypted(), (int)ci.isAuthenticated(), (int)ci.isBonded()); }
+  void onAuthenticationComplete(NimBLEConnInfo& ci) override {
+    pairUntil = 0;
+    Serial.printf("BLE: pairing %s (encrypted %d, authenticated %d, bonded %d)\n", ci.isEncrypted() ? "ok" : "FAILED", (int)ci.isEncrypted(), (int)ci.isAuthenticated(), (int)ci.isBonded());
+    if (ci.isEncrypted()) {
+      if (NimBLEServer* srv = NimBLEDevice::getServer()) srv->updateConnParams(ci.getConnHandle(), 12, 24, 6, 400);
+    }
+  }
 };
 
 inline void configChunk(const uint8_t* d, size_t n) {
@@ -244,6 +250,7 @@ inline void pumpVendor() {
 
 inline void begin(const uint8_t* cfgBytes, size_t cfgLen, const uint8_t* sceneBytes, size_t sceneLen, const uint8_t* animInfo, const char* devName) {
   NimBLEDevice::init(devName);
+  NimBLEDevice::setPower(3);                                            // +3 dBm: plenty for desk range, cuts peak TX current
   NimBLEDevice::setMTU(247);
   NimBLEDevice::setSecurityAuth(true, kRequirePairing, true);            // bonding, secure connections; MITM = passkey shown on the OLED
   NimBLEDevice::setSecurityIOCap(kRequirePairing ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT);
@@ -264,17 +271,25 @@ inline void begin(const uint8_t* cfgBytes, size_t cfgLen, const uint8_t* sceneBy
   sr.setAppearance(0x03C1);
   sr.setName(devName);
   bool okAd = adv->setAdvertisementData(ad), okSr = adv->setScanResponseData(sr);
+  adv->setMinInterval(160); adv->setMaxInterval(320);                    // 100-200 ms advertising interval saves radio power while idle
   Serial.printf("BLE: advertising data %s, scan response %s\n", okAd ? "ok" : "REJECTED", okSr ? "ok" : "REJECTED");
   adv->start();
 }
 // Called from loop(): the stack stops advertising while a link is being set up, and a restart from inside the connect callback can be refused.
-// Keep advertising whenever there is room for another link, so the web app can always find the board even while Windows holds the keyboard link.
+// Only advertise when disconnected (WebHID uses the single PC link).
 inline void keepAdvertising() {
   static uint32_t last = 0;
   if (millis() - last < 1000) return;
   last = millis();
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  if (!adv->isAdvertising() && links < 2) { bool ok = adv->start(); Serial.printf("BLE: advertising had stopped, restarted: %s (links %d)\n", ok ? "ok" : "FAILED", (int)links); }
+  if (!adv->isAdvertising() && links == 0) { bool ok = adv->start(); Serial.printf("BLE: advertising had stopped, restarted: %s\n", ok ? "ok" : "FAILED"); }
+}
+inline void stopForSleep() {
+  NimBLEDevice::getAdvertising()->stop();
+  if (NimBLEServer* srv = NimBLEDevice::getServer()) {
+    if (peerHandle != BLE_HS_CONN_HANDLE_NONE) srv->disconnect(peerHandle);
+  }
+  delay(40);
 }
 inline void setConfigValue(const uint8_t* b, size_t n) { if (n <= sizeof cfgCopy) { memcpy(cfgCopy, b, n); cfgCopyLen = n; } }
 inline void setAnimInfo(const uint8_t* b) { memcpy(animCopy, b, 11); }

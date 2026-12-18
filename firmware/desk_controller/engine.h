@@ -18,6 +18,8 @@ const uint32_t kLightPower = 0x1FE807F, kLightTemp = 0x1FEFF00, kLightUp = 0x1FE
 const uint16_t kIrLedPin = 5;
 IRsend irsend(kIrLedPin);
 IRSamsungAc ac(kIrLedPin);
+bool rmtReady = false;
+bool acForceExtended = true, acLastPower = false;
 
 const Config* cfg = nullptr;
 
@@ -57,12 +59,66 @@ void sendFan(uint32_t d, const char* l)   { enqueue(false, d, kGapFanMs, l); }
 void sendLight(uint32_t d, const char* l) { enqueue(false, d, kGapLightMs, l); }
 void sendAc(const char* l)                { enqueue(true, 0, kGapAcMs, l); }
 
+inline bool isIdempotentNec(uint32_t code) {
+  if (code == kFanBoost) return true;
+  for (int i = 0; i < 5; i++) if (code == kFanSpeedCode[i]) return true;
+  return false;
+}
+
+inline void sendNecRmt(uint32_t data, bool repeatOnce) {
+  rmt_data_t syms[34];
+  syms[0] = {8960, 1, 4480, 0};
+  for (int i = 0; i < 32; i++) {
+    bool one = (data >> (31 - i)) & 1;
+    syms[1 + i] = {560, 1, (uint32_t)(one ? 1680 : 560), 0};
+  }
+  syms[33] = {560, 1, 10, 0};
+  rmtWrite(kIrLedPin, syms, 34, RMT_WAIT_FOR_EVER);
+  if (repeatOnce) { delay(40); rmtWrite(kIrLedPin, syms, 34, RMT_WAIT_FOR_EVER); }
+}
+
+inline void sendAcRmt() {
+  uint8_t* raw = ac.getRaw();
+  bool ext = acForceExtended || (acIsOn != acLastPower);
+  uint8_t pkt[21]; size_t plen = 14;
+  if (ext) {
+    static const uint8_t mid[7] = {0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00};
+    memcpy(pkt, raw, 7); memcpy(pkt + 7, mid, 7); memcpy(pkt + 14, raw + 7, 7);
+    plen = 21; acForceExtended = false; acLastPower = acIsOn;
+  } else {
+    memcpy(pkt, raw, 14);
+  }
+  rmt_data_t syms[1 + 3 * (1 + 56 + 1)];
+  size_t n = 0;
+  syms[n++] = {690, 1, 17844, 0};
+  for (size_t off = 0; off < plen; off += 7) {
+    syms[n++] = {3086, 1, 8864, 0};
+    for (size_t b = 0; b < 7; b++) {
+      uint8_t v = pkt[off + b];
+      for (int bit = 0; bit < 8; bit++) syms[n++] = {586, 1, (uint32_t)(((v >> bit) & 1) ? 1432 : 436), 0};
+    }
+    bool lastSec = (off + 7 >= plen);
+    syms[n++] = {586, 1, (uint32_t)(lastSec ? 10 : 2886), 0};
+  }
+  rmtWrite(kIrLedPin, syms, n, RMT_WAIT_FOR_EVER);
+  delay(40);
+  rmtWrite(kIrLedPin, syms, n, RMT_WAIT_FOR_EVER);
+}
+
 void pumpQueue() {
   if (qHead == qTail || (int32_t)(millis() - nextSendAt) < 0) return;
   IrJob& j = queue[qHead];
   uint32_t t0 = millis();
-  if (j.isAc) { ac.send(); Serial.printf("SENT AC (%s) in %lums: %s\n", j.label, (unsigned long)(millis() - t0), ac.toString().c_str()); }
-  else { irsend.sendNEC(j.nec, 32); Serial.printf("SENT: %s (0x%lX) in %lums\n", j.label, (unsigned long)j.nec, (unsigned long)(millis() - t0)); }
+  if (rmtReady) {
+    if (j.isAc) sendAcRmt();
+    else sendNecRmt(j.nec, isIdempotentNec(j.nec));
+  } else {
+    setCpuFrequencyMhz(240);
+    if (j.isAc) ac.send(); else irsend.sendNEC(j.nec, 32);
+    setCpuFrequencyMhz(80);
+  }
+  if (j.isAc) Serial.printf("SENT AC (%s) in %lums: %s\n", j.label, (unsigned long)(millis() - t0), ac.toString().c_str());
+  else Serial.printf("SENT: %s (0x%lX) in %lums\n", j.label, (unsigned long)j.nec, (unsigned long)(millis() - t0));
   sentCount++;
   if (onIrSent) onIrSent(j.label);
   nextSendAt = millis() + j.gapMs;
@@ -224,4 +280,9 @@ void engineBegin(const Config* c) {
   cfg = c; acTemp = c->acDefaultTemp;
   irsend.begin(); ac.begin();
   pinMode(kIrLedPin, OUTPUT); digitalWrite(kIrLedPin, LOW);
+  // In Arduino-ESP32 core 4.0.0 esp32-hal-rmt.c, carrier_level maps to polarity_active_low (false = modulate when level == 1).
+  rmtReady = rmtInit(kIrLedPin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
+             rmtSetEOT(kIrLedPin, LOW) &&
+             rmtSetCarrier(kIrLedPin, true, false, 38000, 0.50f);
+  Serial.printf("IR: hardware RMT 38kHz 50%% duty %s\n", rmtReady ? "ready" : "unavailable (using software fallback)");
 }
