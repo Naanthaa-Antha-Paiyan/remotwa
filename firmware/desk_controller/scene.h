@@ -10,14 +10,14 @@
 namespace Scene {
 const uint8_t kMagic = 0xD5, kFormat = 1;
 const size_t kMaxBytes = 2048;
-const int kMaxPages = 8, kMaxWidgets = 24, kMaxStrings = 64, kStack = 8, kNumVars = 16, kNumFonts = 8, kNumIcons = 6;
+const int kMaxPages = 8, kMaxWidgets = 32, kMaxStrings = 64, kStack = 8, kNumVars = 16, kNumFonts = 8, kNumIcons = 6;
 const int kValueLen = 47;
 
 enum : uint8_t { OP_PUSH_I16 = 0x01, OP_PUSH_STR = 0x02, OP_VAR = 0x03, OP_ADD = 0x10, OP_SUB = 0x11, OP_MUL = 0x12, OP_DIV = 0x13, OP_NEG = 0x15, OP_NOT = 0x16,
   OP_EQ = 0x20, OP_NE = 0x21, OP_LT = 0x22, OP_LE = 0x23, OP_GT = 0x24, OP_GE = 0x25, OP_AND = 0x26, OP_OR = 0x27,
   OP_SELECT = 0x30, OP_MIN = 0x31, OP_MAX = 0x32, OP_ABS = 0x33, OP_PAD = 0x34, OP_LEN = 0x35, OP_CLAMP = 0x37 };
 enum : uint8_t { W_TEXT = 1, W_BAR, W_RECT, W_LINE, W_ICON, W_BITMAP };
-enum : uint8_t { F_ALIGN = 0x03, F_CENTER = 1, F_RIGHT = 2, F_INVERT = 0x04, F_FILL = 0x08, F_NUB = 0x10 };
+enum : uint8_t { F_ALIGN = 0x03, F_CENTER = 1, F_RIGHT = 2, F_INVERT = 0x04, F_FILL = 0x08, F_NUB = 0x10, F_ROUND = 0x20 };
 
 // values the expressions can read (filled by the main program every frame)
 struct Vars { int fanOn, fanSpeed, acOn, acTemp, lightOn, target, batteryPct, batteryMv; float batteryV; int ble, pc; const char* last; int sinceMs; int uptimeS; const char* targetName; int banner; };
@@ -68,7 +68,7 @@ inline uint8_t validate(const uint8_t* b, size_t len) {
     if (!need(1)) return CODEC_INVALID; int nW = b[i++]; if (nW > kMaxWidgets) return CODEC_INVALID;
     if (!code(true)) return CODEC_INVALID;                       // when
     for (int w = 0; w < nW; w++) {
-      if (!need(2)) return CODEC_INVALID; uint8_t type = b[i++]; i++;                // flags
+      if (!need(2)) return CODEC_INVALID; uint8_t type = b[i++], flags = b[i++];
       if (!code(true)) return CODEC_INVALID;                     // show
       switch (type) {
         case W_TEXT: {
@@ -82,8 +82,9 @@ inline uint8_t validate(const uint8_t* b, size_t len) {
           }
           break;
         }
-        case W_BAR: if (!need(4)) return CODEC_INVALID; i += 4; if (!code(false)) return CODEC_INVALID; break;
-        case W_RECT: case W_LINE: if (!need(4)) return CODEC_INVALID; i += 4; break;
+        case W_BAR: if (!need(4)) return CODEC_INVALID; i += 4; if (flags & F_ROUND) { if (!need(1)) return CODEC_INVALID; i++; } if (!code(false)) return CODEC_INVALID; break;
+        case W_RECT: if (!need(4)) return CODEC_INVALID; i += 4; if ((flags & F_ROUND) && !need(1)) return CODEC_INVALID; if (flags & F_ROUND) i++; break;
+        case W_LINE: if (!need(4)) return CODEC_INVALID; i += 4; break;
         case W_ICON: if (!need(3) || b[i + 2] >= kNumIcons) return CODEC_INVALID; i += 3; break;
         case W_BITMAP: {
           if (!need(4)) return CODEC_INVALID; int w2 = b[i + 2], h2 = b[i + 3]; i += 4;
@@ -232,16 +233,40 @@ inline int render(U8G2& d, const uint8_t* blob, const Vars& vars, void (*onText)
           break;
         }
         case W_BAR: {
-          int x = blob[i], y = blob[i + 1], w2 = blob[i + 2], h2 = blob[i + 3]; i += 4; int cl = blob[i++];
+          int x = blob[i], y = blob[i + 1], w2 = blob[i + 2], h2 = blob[i + 3]; i += 4;
+          int r = (flags & F_ROUND) ? blob[i++] : 0; int cl = blob[i++];
           if (vis) {
             c.scrN = 0; int pct = toNum(run(c, blob + i, cl)); if (pct < 0) pct = 0; if (pct > 100) pct = 100;
-            d.drawFrame(x, y, w2, h2);
-            if (w2 > 4 && h2 > 4) d.drawBox(x + 2, y + 2, ((w2 - 4) * pct) / 100, h2 - 4);
-            if ((flags & F_NUB) && h2 > 4) d.drawBox(x + w2, y + 2, 3, h2 - 4);
+            int maxR = min(w2, h2) / 2; if (r > maxR) r = maxR;
+            if (r > 0) {
+              d.drawRFrame(x, y, w2, h2, r);
+              if (w2 > 4 && h2 > 4) {
+                int fw = ((w2 - 4) * pct) / 100, fh = h2 - 4, fr = max(0, r - 1);
+                if (fw >= 2 * (fr + 1) && fh >= 2 * (fr + 1) && fr > 0) d.drawRBox(x + 2, y + 2, fw, fh, fr);
+                else if (fw > 0) d.drawBox(x + 2, y + 2, fw, fh);
+              }
+              if ((flags & F_NUB) && h2 > 4) {
+                int nh = h2 >= 8 ? h2 - 6 : h2 - 4;
+                d.drawBox(x + w2, y + (h2 - nh) / 2, 2, nh);
+              }
+            } else {
+              d.drawFrame(x, y, w2, h2);
+              if (w2 > 4 && h2 > 4) d.drawBox(x + 2, y + 2, ((w2 - 4) * pct) / 100, h2 - 4);
+              if ((flags & F_NUB) && h2 > 4) d.drawBox(x + w2, y + 2, 3, h2 - 4);
+            }
           }
           i += cl; break;
         }
-        case W_RECT: { int x = blob[i], y = blob[i + 1], w2 = blob[i + 2], h2 = blob[i + 3]; i += 4; if (vis) { if (flags & F_FILL) d.drawBox(x, y, w2, h2); else d.drawFrame(x, y, w2, h2); } break; }
+        case W_RECT: {
+          int x = blob[i], y = blob[i + 1], w2 = blob[i + 2], h2 = blob[i + 3]; i += 4;
+          int r = (flags & F_ROUND) ? blob[i++] : 0;
+          if (vis) {
+            int maxR = min(w2, h2) / 2; if (r > maxR) r = maxR;
+            if (r > 0) { if (flags & F_FILL) d.drawRBox(x, y, w2, h2, r); else d.drawRFrame(x, y, w2, h2, r); }
+            else { if (flags & F_FILL) d.drawBox(x, y, w2, h2); else d.drawFrame(x, y, w2, h2); }
+          }
+          break;
+        }
         case W_LINE: { int x1 = blob[i], y1 = blob[i + 1], x2 = blob[i + 2], y2 = blob[i + 3]; i += 4; if (vis) d.drawLine(x1, y1, x2, y2); break; }
         case W_ICON: { int x = blob[i], y = blob[i + 1], id = blob[i + 2]; i += 3; if (vis) d.drawXBM(x, y, 16, 16, kIcons[id]); break; }
         case W_BITMAP: { int x = blob[i], y = blob[i + 1], w2 = blob[i + 2], h2 = blob[i + 3]; i += 4; size_t n = (size_t)((w2 + 7) / 8) * h2; if (vis) d.drawXBM(x, y, w2, h2, blob + i); i += n; break; }

@@ -15,6 +15,10 @@ describe('preview renderer', () => {
     const px = draw({ v: 1, pages: [{ id: 'a', when: '1', widgets: [{ t: 'rect', x: 2, y: 2, w: 4, h: 3 }, { t: 'rect', x: 10, y: 10, w: 3, h: 3, fill: true }, { t: 'line', x1: 20, y1: 20, x2: 24, y2: 20 }, { t: 'rect', x: 126, y: 62, w: 10, h: 10, fill: true }] }] });
     expect([at(px, 2, 2), at(px, 5, 4), at(px, 3, 3), at(px, 11, 11), at(px, 22, 20), at(px, 25, 20), at(px, 127, 63)]).toEqual([1, 1, 0, 1, 1, 0, 1]);
   });
+  it('draws rounded frames and filled rounded boxes without sharp corners', () => {
+    const px = draw({ v: 1, pages: [{ id: 'a', when: '1', widgets: [{ t: 'rect', x: 0, y: 0, w: 12, h: 12, r: 3 }, { t: 'rect', x: 20, y: 0, w: 12, h: 12, r: 3, fill: true }] }] });
+    expect([at(px, 0, 0), at(px, 3, 0), at(px, 0, 3), at(px, 20, 0), at(px, 23, 0), at(px, 25, 5)]).toEqual([0, 1, 1, 0, 1, 1]);
+  });
   it('inverted widgets clear pixels', () => {
     const px = draw({ v: 1, pages: [{ id: 'a', when: '1', widgets: [{ t: 'rect', x: 0, y: 0, w: 10, h: 10, fill: true }, { t: 'rect', x: 2, y: 2, w: 3, h: 3, fill: true, invert: true }] }] });
     expect([at(px, 1, 1), at(px, 3, 3)]).toEqual([1, 0]);
@@ -22,6 +26,10 @@ describe('preview renderer', () => {
   it('bars fill proportionally and draw the nub', () => {
     const px = draw({ v: 1, pages: [{ id: 'a', when: '1', widgets: [{ t: 'bar', x: 0, y: 0, w: 32, h: 9, value: '50', nub: true }] }] });
     expect([at(px, 2, 4), at(px, 15, 4), at(px, 16, 4), at(px, 32, 4)]).toEqual([1, 1, 0, 1]);          // 28 * 50% = 14 px filled from x = 2
+  });
+  it('rounded bars clip corners and draw a minimal centered nub', () => {
+    const px = draw({ v: 1, pages: [{ id: 'a', when: '1', widgets: [{ t: 'bar', x: 0, y: 0, w: 19, h: 9, r: 2, value: '100', nub: true }] }] });
+    expect([at(px, 0, 0), at(px, 2, 0), at(px, 19, 3), at(px, 19, 5), at(px, 19, 2), at(px, 21, 4)]).toEqual([0, 1, 1, 1, 0, 0]);
   });
   it('icons and bitmaps use the same bit layout as the board', () => {
     const data = btoa(String.fromCharCode(0x01, 0x80));

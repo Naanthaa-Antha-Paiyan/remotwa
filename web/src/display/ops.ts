@@ -1,7 +1,7 @@
 // Shared constants of the display program format (mirrored in firmware/desk_controller/scene.h). Spec: docs/display-format.md.
 export const MAGIC = 0xd5;
 export const FORMAT = 1;
-export const LIMITS = { bytes: 2048, pages: 8, widgetsPerPage: 24, textChars: 64, exprTokens: 32, stack: 8, strings: 64, stringLen: 64, valueLen: 47, bitmapMax: 1024 } as const;
+export const LIMITS = { bytes: 2048, pages: 8, widgetsPerPage: 32, textChars: 64, exprTokens: 32, stack: 8, strings: 64, stringLen: 64, valueLen: 47, bitmapMax: 1024 } as const;
 
 export const Op = {
   PushI16: 0x01, PushStr: 0x02, Var: 0x03,
@@ -18,7 +18,7 @@ export const OP_ARITY: Record<number, number> = {
 };
 
 export const WidgetType = { Text: 1, Bar: 2, Rect: 3, Line: 4, Icon: 5, Bitmap: 6 } as const;
-export const Flag = { AlignMask: 0x03, AlignCenter: 1, AlignRight: 2, Invert: 0x04, Fill: 0x08, Nub: 0x10 } as const;
+export const Flag = { AlignMask: 0x03, AlignCenter: 1, AlignRight: 2, Invert: 0x04, Fill: 0x08, Nub: 0x10, Round: 0x20 } as const;
 
 /** Variables an expression can read; the index is the VAR operand. */
 export const VARS: Array<{ name: string; type: 'int' | 'str'; doc: string }> = [

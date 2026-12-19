@@ -8,6 +8,7 @@
 // Hold the RED key while powering on to start in the hardware test screen (all keys, knob, battery).
 #include <esp_system.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <math.h>
@@ -24,9 +25,9 @@
 #include "scene.h"
 #include "anim.h"
 
-const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 9;// M6a: display scenes
+const uint8_t kFwMajor = 1, kFwMinor = 5, kFwPatch = 14;// M6a: display scenes
 // Version marker inside the image: the web app reads it from a firmware file before sending it (keep in step with the numbers above; the self-test checks).
-static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.9";
+static const char kFwMarker[] __attribute__((used)) = "REMOTWA-FW:1.5.14";
 
 // ---- hardware map ----
 const int kRowPin[2] = {6, 7};               // 0 = TOP, 1 = BOTTOM
@@ -196,11 +197,14 @@ Widgets::Ctx widgetCtx() {
   return c;
 }
 void ovStart(uint8_t id, uint8_t seconds) {
+  if (id == Widgets::W_SNAKE) setCpuFrequencyMhz(240);
+  else if (ovWidget == Widgets::W_SNAKE) setCpuFrequencyMhz(80);
   ovWidget = id; ovUntil = seconds ? millis() + (uint32_t)seconds * 1000UL : 0;
   if (id == Widgets::W_SNAKE) { ovUntil = 0; Snake::reset(millis()); }          // the game never times out by itself (it closes after a minute without input)
   animRequested = false; animForced = false; Anim::stopPlay(); animActive = false;
+  oledDirty = true;
 }
-void ovStop() { ovWidget = 0; cycleIdx = 0; }
+void ovStop() { if (ovWidget == Widgets::W_SNAKE) setCpuFrequencyMhz(80); if (ovWidget) oledDirty = true; ovWidget = 0; cycleIdx = 0; }
 // Any input that is not about a widget closes whatever a key put on the screen (widget or animation).
 void endOverlays() { ovStop(); animForced = false; }
 // call every loop, after input handling
@@ -344,7 +348,9 @@ void draw() {
   else { Scene::Vars v; fillVars(v); Scene::render(oled, sceneBuf, v); }
   oled.sendBuffer();
 }
-void setAsleep(bool s) { asleep = s; if (haveOled) { oled.setPowerSave(s ? 1 : 0); } if (!s) { oledDirty = true; draw(); } }
+void startKeyTimer();
+void stopKeyTimer();
+void setAsleep(bool s) { asleep = s; if (s) stopKeyTimer(); else startKeyTimer(); if (haveOled) { oled.setPowerSave(s ? 1 : 0); } if (!s) { oledDirty = true; draw(); } }
 // wakes the display; the input that woke it still does its job (one press is enough). Returns false so callers never swallow it.
 bool touch(bool keepOverlay = false) {
   lastInputAt = millis();
@@ -371,7 +377,7 @@ void snakeKey(int id) {
   else if (id == 8) { ovStop(); Serial.println("snake: closed"); }
 }
 void keyDown(int id, bool simulated) {
-  oledDirty = true;
+  if (testScreen) oledDirty = true;
   if (snakeOwns(id)) {
     lastInputAt = millis(); ks[id].swallowed = true; ks[id].pressedAt = millis(); ks[id].holdFired = false; keyTested[id] = true;
     Serial.printf("%sKEY %d down (snake)\n", simulated ? "[sim] " : "", id);
@@ -386,20 +392,20 @@ void keyDown(int id, bool simulated) {
   if (config.keys[id].hold.type == A_NONE) keyAction(config.keys[id].press);
 }
 void keyUp(int id) {
-  oledDirty = true;
+  if (testScreen) oledDirty = true;
   Ble::event2(EV_KEY_UP, id);
   if (testScreen || ks[id].swallowed || id >= kNumKeys) return;
   if (config.keys[id].hold.type != A_NONE && !ks[id].holdFired) keyAction(config.keys[id].press);   // short press fires on release
 }
 void keyHeld(int id) {
-  oledDirty = true;
+  if (testScreen) oledDirty = true;
   if (testScreen || ks[id].swallowed || id >= kNumKeys) return;
   Serial.printf("KEY %d held\n", id);
   Ble::event2(EV_KEY_HOLD, id);
   keyAction(config.keys[id].hold);
 }
 void knobPushDown() {
-  oledDirty = true;
+  if (testScreen) oledDirty = true;
   if (snakeUi()) { lastInputAt = millis(); ks[9].swallowed = true; keyTested[9] = true; Ble::event2(EV_KNOB_PUSH, 0); if (Snake::phase == Snake::OVER) Snake::reset(millis()); Snake::lastInput = millis(); return; }
   bool timerUi = ovWidget == Widgets::W_TIMER && !asleep && !testScreen;          // while the timer shows, the knob is its remote
   bool swallow = touch(timerUi); keyTested[9] = true; ks[9].swallowed = swallow;
@@ -409,7 +415,7 @@ void knobPushDown() {
   if (!testScreen && !swallow) knobPush();
 }
 void knobMoved(int d) {
-  oledDirty = true;
+  if (testScreen) oledDirty = true;
   if (d > 0) knobCwSeen = true; else knobCcwSeen = true;
   knobPos += d;
   Ble::event2(EV_KNOB, (uint8_t)(int8_t)(d > 0 ? 1 : -1));
@@ -420,8 +426,20 @@ void knobMoved(int d) {
   if (!testScreen) knobTurn(d);
 }
 
-void scanKeys() {
-  static bool raw[kNumKeys + 1];
+// Background 3 ms key matrix scanner so fast clicks (e.g. during Snake) are never missed while OLED I2C transfers block loop().
+portMUX_TYPE scanMux = portMUX_INITIALIZER_UNLOCKED;
+bool scanRawHeld[kNumKeys + 1];
+uint8_t scanStable[kNumKeys + 1];
+uint32_t scanDiffAt[kNumKeys + 1];
+struct KeyEv { uint8_t id; bool down; };
+const int kKqSize = 32;
+KeyEv kq[kKqSize];
+int kqHead = 0, kqTail = 0;
+esp_timer_handle_t keyTimer = nullptr;
+bool keyTimerOn = false;
+
+void sampleKeysTick(void* = nullptr) {
+  bool raw[kNumKeys + 1];
   for (int r = 0; r < 2; r++) {
     pinMode(kRowPin[r], OUTPUT); digitalWrite(kRowPin[r], LOW); delayMicroseconds(60);
     for (int c = 0; c < 4; c++) raw[r * 4 + c] = digitalRead(kColPin[c]) == LOW;
@@ -429,15 +447,48 @@ void scanKeys() {
   }
   raw[8] = digitalRead(kRedPin) == LOW;
   raw[9] = digitalRead(kKnobSw) == LOW;
+  uint32_t now = millis();
+  portENTER_CRITICAL(&scanMux);
   for (int i = 0; i <= kNumKeys; i++) {
-    KeyState& k = ks[i];
-    if (raw[i] == k.held) { k.stable = 0; }
-    else if ((k.stable == 0 ? (k.diffAt = millis(), 1) : 1) && (++k.stable >= kDebounceScans || (k.stable >= 2 && millis() - k.diffAt >= 15))) {   // 4 scans, or 2 scans at least 15 ms apart: a slow loop (screen drawing) must not swallow a quick tap
-      k.stable = 0; k.held = raw[i];
-      if (k.held) { if (i == 9) knobPushDown(); else keyDown(i, false); }
-      else if (i != 9) keyUp(i);
+    if (raw[i] == scanRawHeld[i]) { scanStable[i] = 0; }
+    else {
+      if (scanStable[i] == 0) scanDiffAt[i] = now;
+      if (++scanStable[i] >= kDebounceScans || (scanStable[i] >= 2 && now - scanDiffAt[i] >= 15)) {
+        scanStable[i] = 0; scanRawHeld[i] = raw[i];
+        int nxt = (kqHead + 1) % kKqSize;
+        if (nxt != kqTail) { kq[kqHead] = {(uint8_t)i, raw[i]}; kqHead = nxt; }
+      }
     }
-    if (i < kNumKeys && k.held && !k.holdFired && config.keys[i].hold.type != A_NONE && millis() - k.pressedAt >= config.holdMs) {
+  }
+  portEXIT_CRITICAL(&scanMux);
+}
+void startKeyTimer() {
+  if (!keyTimer) {
+    esp_timer_create_args_t a = {}; a.callback = sampleKeysTick; a.name = "keys";
+    esp_timer_create(&a, &keyTimer);
+  }
+  if (keyTimer && !keyTimerOn) { esp_timer_start_periodic(keyTimer, 3000); keyTimerOn = true; }
+}
+void stopKeyTimer() {
+  if (keyTimer && keyTimerOn) { esp_timer_stop(keyTimer); keyTimerOn = false; }
+}
+
+void scanKeys() {
+  if (!keyTimerOn) sampleKeysTick();
+  for (;;) {
+    KeyEv ev;
+    portENTER_CRITICAL(&scanMux);
+    bool have = (kqHead != kqTail);
+    if (have) { ev = kq[kqTail]; kqTail = (kqTail + 1) % kKqSize; }
+    portEXIT_CRITICAL(&scanMux);
+    if (!have) break;
+    ks[ev.id].held = ev.down;
+    if (ev.down) { if (ev.id == 9) knobPushDown(); else keyDown(ev.id, false); }
+    else if (ev.id != 9) keyUp(ev.id);
+  }
+  for (int i = 0; i < kNumKeys; i++) {
+    KeyState& k = ks[i];
+    if (k.held && !k.holdFired && config.keys[i].hold.type != A_NONE && millis() - k.pressedAt >= config.holdMs) {
       k.holdFired = true; keyHeld(i);
     }
   }
@@ -793,6 +844,7 @@ void handleSerial() {
     else if (c == 't') { testScreen = !testScreen; Serial.printf("test screen %s\n", testScreen ? "ON" : "off"); }
     else if (c == 'c') Serial.printf("clock: %s, local time %lu (%s)\n", Widgets::timeSet ? "set" : "NOT set", (unsigned long)Widgets::localNow(), Widgets::timeSynced ? "accurate" : "approximate");
     else if (c == 'C') { Widgets::setLocalTime(1797235200UL); Serial.println("clock set to a fixed test time (2026-12-14 08:00)"); }       // debug: lets the restart test run without Bluetooth
+    else if (c == 'R') { resetSavedScene(); publishScene(); oledDirty = true; Serial.println("display scene reset to built-in default"); }
   }
 }
 
@@ -803,6 +855,7 @@ void releaseWakePins() {
 }
 
 void enterDeepSleep() {
+  stopKeyTimer();
   // Check that no key is currently pulled low before arming ANY_LOW wakeup.
   for (int r = 0; r < 2; r++) { pinMode(kRowPin[r], OUTPUT); digitalWrite(kRowPin[r], LOW); }
   delayMicroseconds(60);
@@ -898,18 +951,19 @@ void setup() {
   Serial.printf("last start: %s\n", resetReasonText());
   Serial.printf("config: %s. BLE advertising as remotwa (fw %d.%d.%d)\n", loadedSaved ? "loaded from flash" : "defaults", kFwMajor, kFwMinor, kFwPatch);
   if (wokeFromDeep && wakeKey >= 0 && wakeKey < kNumKeys) {
-    ks[wakeKey].held = true; ks[wakeKey].pressedAt = millis(); ks[wakeKey].holdFired = false; keyTested[wakeKey] = true;
+    ks[wakeKey].held = true; scanRawHeld[wakeKey] = true; ks[wakeKey].pressedAt = millis(); ks[wakeKey].holdFired = false; keyTested[wakeKey] = true;
     const Action& a = config.keys[wakeKey].press;
     if (config.keys[wakeKey].hold.type == A_NONE) {
       if (isHidAction(a)) { pendingWakeAct = a; pendingWakeUntil = millis() + 4000; }
       else keyAction(a);
     }
   } else if (wokeFromDeep && wakeKnob) {
-    ks[9].held = true; keyTested[9] = true;
+    ks[9].held = true; scanRawHeld[9] = true; keyTested[9] = true;
     Action a = config.knobMode == 4 ? config.knobPush : (knobCtx() ? knobCtx()->push : Action{A_NONE, 0});
     if (isHidAction(a)) { pendingWakeAct = a; pendingWakeUntil = millis() + 4000; }
     else knobPush();
   }
+  startKeyTimer();
   oledDirty = true; draw();
 }
 

@@ -1,6 +1,6 @@
 // "Looks": simple presets with a few plain options each. A preset builds an ordinary Scene, so everything downstream
 // (compiler, board, advanced editor, JSON) is unchanged.
-import { BANNER_PAGES, HOME_PAGE } from './default';
+import { BANNER_PAGES, BENTO_PAGE, HOME_PAGE } from './default';
 import type { Page, Scene, Widget } from './scene';
 import type { FontName } from './ops';
 import { FONT_METRICS } from './fonts';
@@ -24,6 +24,11 @@ const nameFonts: Record<string, FontName> = { medium: '9x15', large: '10x20', hu
 
 export const PRESETS: Preset[] = [
   { id: 'default', name: 'Factory', description: 'The screen the controller starts with.',
+    options: [bannerOpt],
+    defaults: { banner: false },
+    build(o) { return withBanner(o, [structuredClone(BENTO_PAGE)]); } },
+
+  { id: 'classic', name: 'Classic', description: 'Text rows for fan, AC and light with the battery below.',
     options: [
       { id: 'battery', label: 'Show the battery at the bottom', type: 'toggle' },
       { id: 'fan', label: 'Show the fan row', type: 'toggle' }, { id: 'ac', label: 'Show the AC row', type: 'toggle' }, { id: 'light', label: 'Show the light row', type: 'toggle' },
@@ -32,7 +37,7 @@ export const PRESETS: Preset[] = [
     ],
     defaults: { battery: true, fan: true, ac: true, light: true, last: true, banner: false },
     build: (o) => {
-      // Built from the factory scene so that, with everything on, it is exactly the factory screen. Rows are re-spaced when some are hidden.
+      // Built from the classic list layout so that, with everything on, it is CLASSIC_SCENE. Rows are re-spaced when some are hidden.
       const home = HOME_PAGE.widgets;                                    // [last action, fan, AC, light, battery text, battery bar]
       const w: Widget[] = [];
       if (o.last) w.push(structuredClone(home[0]));                       // status line on top

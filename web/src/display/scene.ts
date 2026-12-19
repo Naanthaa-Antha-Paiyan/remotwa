@@ -7,8 +7,8 @@ export interface Problem { path: string; message: string }
 interface Common { show?: string; invert?: boolean }
 export type Widget =
   | (Common & { t: 'text'; x: number; y: number; font: FontName; align?: 'left' | 'center' | 'right'; text: string })
-  | (Common & { t: 'bar'; x: number; y: number; w: number; h: number; value: string; nub?: boolean })
-  | (Common & { t: 'rect'; x: number; y: number; w: number; h: number; fill?: boolean })
+  | (Common & { t: 'bar'; x: number; y: number; w: number; h: number; value: string; nub?: boolean; r?: number })
+  | (Common & { t: 'rect'; x: number; y: number; w: number; h: number; fill?: boolean; r?: number })
   | (Common & { t: 'line'; x1: number; y1: number; x2: number; y2: number })
   | (Common & { t: 'icon'; x: number; y: number; name: IconName })
   | (Common & { t: 'bitmap'; x: number; y: number; w: number; h: number; data: string });
@@ -111,15 +111,19 @@ export function validateAndCompile(raw: unknown): { scene?: Scene; bytes?: Uint8
         }
         case 'bar': {
           const x = num(w, 'x', wp, 0, 255), y = num(w, 'y', wp, 0, 255), ww = num(w, 'w', wp, 1, 255), h = num(w, 'h', wp, 1, 255);
+          const r = w.r === undefined ? 0 : num(w, 'r', wp, 0, 63);
           if (w.nub === true) flags |= Flag.Nub;
+          if (r > 0) flags |= Flag.Round;
           const c = expr(w.value, `${wp}.value`, true);
-          b = [...head(WidgetType.Bar), x, y, ww, h, ...(c ? [c.length, ...c] : [0])];
+          b = [...head(WidgetType.Bar), x, y, ww, h, ...(r > 0 ? [r] : []), ...(c ? [c.length, ...c] : [0])];
           break;
         }
         case 'rect': {
           const x = num(w, 'x', wp, 0, 255), y = num(w, 'y', wp, 0, 255), ww = num(w, 'w', wp, 1, 255), h = num(w, 'h', wp, 1, 255);
+          const r = w.r === undefined ? 0 : num(w, 'r', wp, 0, 63);
           if (w.fill === true) flags |= Flag.Fill;
-          b = [...head(WidgetType.Rect), x, y, ww, h]; break;
+          if (r > 0) flags |= Flag.Round;
+          b = [...head(WidgetType.Rect), x, y, ww, h, ...(r > 0 ? [r] : [])]; break;
         }
         case 'line': b = [...head(WidgetType.Line), num(w, 'x1', wp, 0, 255), num(w, 'y1', wp, 0, 255), num(w, 'x2', wp, 0, 255), num(w, 'y2', wp, 0, 255)]; break;
         case 'icon': {
@@ -185,8 +189,8 @@ export function decodeProgram(b: Uint8Array): Program {
           for (let k = 0; k < np; k++) { const kind = u8(); if (kind === 0) { const si = u8(); if (si >= nStr) throw new ProgramError(4, 'bad text index'); (d.parts as unknown[]).push({ lit: si }); } else if (kind === 1) (d.parts as unknown[]).push({ code: code() }); else throw new ProgramError(4, 'bad text part'); }
           break;
         }
-        case WidgetType.Bar: d.x = u8(); d.y = u8(); d.w = u8(); d.h = u8(); d.value = code(); break;
-        case WidgetType.Rect: d.x = u8(); d.y = u8(); d.w = u8(); d.h = u8(); break;
+        case WidgetType.Bar: d.x = u8(); d.y = u8(); d.w = u8(); d.h = u8(); if (flags & Flag.Round) d.r = u8(); d.value = code(); break;
+        case WidgetType.Rect: d.x = u8(); d.y = u8(); d.w = u8(); d.h = u8(); if (flags & Flag.Round) d.r = u8(); break;
         case WidgetType.Line: d.x1 = u8(); d.y1 = u8(); d.x2 = u8(); d.y2 = u8(); break;
         case WidgetType.Icon: d.x = u8(); d.y = u8(); d.icon = u8(); if ((d.icon as number) >= ICON_NAMES.length) throw new ProgramError(4, 'bad icon'); break;
         case WidgetType.Bitmap: {
@@ -212,8 +216,8 @@ function stackDepth(c: number[], nStr: number): number {
 
 export type DrawOp =
   | { op: 'text'; x: number; y: number; font: FontName; align: 'left' | 'center' | 'right'; invert: boolean; text: string }
-  | { op: 'bar'; x: number; y: number; w: number; h: number; pct: number; nub: boolean; invert: boolean }
-  | { op: 'rect'; x: number; y: number; w: number; h: number; fill: boolean; invert: boolean }
+  | { op: 'bar'; x: number; y: number; w: number; h: number; r?: number; pct: number; nub: boolean; invert: boolean }
+  | { op: 'rect'; x: number; y: number; w: number; h: number; r?: number; fill: boolean; invert: boolean }
   | { op: 'line'; x1: number; y1: number; x2: number; y2: number; invert: boolean }
   | { op: 'icon'; x: number; y: number; name: IconName; invert: boolean }
   | { op: 'bitmap'; x: number; y: number; w: number; h: number; data: number[]; invert: boolean };
@@ -234,8 +238,8 @@ export function renderPageOps(p: Program, pi: number, vars: VarValues): Array<Dr
         out.push({ op: 'text', x: w.x as number, y: w.y as number, font: FONTS[w.font as number], align: a === Flag.AlignCenter ? 'center' : a === Flag.AlignRight ? 'right' : 'left', invert, text });
         break;
       }
-      case WidgetType.Bar: out.push({ op: 'bar', x: w.x as number, y: w.y as number, w: w.w as number, h: w.h as number, pct: Math.max(0, Math.min(100, asNumber(code(w.value as number[])))), nub: (w.flags & Flag.Nub) !== 0, invert }); break;
-      case WidgetType.Rect: out.push({ op: 'rect', x: w.x as number, y: w.y as number, w: w.w as number, h: w.h as number, fill: (w.flags & Flag.Fill) !== 0, invert }); break;
+      case WidgetType.Bar: out.push({ op: 'bar', x: w.x as number, y: w.y as number, w: w.w as number, h: w.h as number, ...(w.r ? { r: w.r as number } : {}), pct: Math.max(0, Math.min(100, asNumber(code(w.value as number[])))), nub: (w.flags & Flag.Nub) !== 0, invert }); break;
+      case WidgetType.Rect: out.push({ op: 'rect', x: w.x as number, y: w.y as number, w: w.w as number, h: w.h as number, ...(w.r ? { r: w.r as number } : {}), fill: (w.flags & Flag.Fill) !== 0, invert }); break;
       case WidgetType.Line: out.push({ op: 'line', x1: w.x1 as number, y1: w.y1 as number, x2: w.x2 as number, y2: w.y2 as number, invert }); break;
       case WidgetType.Icon: out.push({ op: 'icon', x: w.x as number, y: w.y as number, name: ICON_NAMES[w.icon as number], invert }); break;
       case WidgetType.Bitmap: out.push({ op: 'bitmap', x: w.x as number, y: w.y as number, w: w.w as number, h: w.h as number, data: w.data as number[], invert }); break;

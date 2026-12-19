@@ -63,7 +63,7 @@ The codes in `docs/ir-captures.md` are from the builder's own fan (NEC), slab li
 The firmware has an on-board self-test: open the serial monitor at 115200 and send `x`.
 
 ## Status
-Version **1.5.9** (firmware, web app and Windows app share one number). Milestones and what has been tested on real hardware: [`docs/milestones.md`](docs/milestones.md).
+Version **1.5.14** (firmware, web app and Windows app share one number). Milestones and what has been tested on real hardware: [`docs/milestones.md`](docs/milestones.md).
 Parked ideas (Windows helper app, Wi-Fi smart devices): [`docs/parked-windows-app.md`](docs/parked-windows-app.md).
 
 ## 3D-printed case

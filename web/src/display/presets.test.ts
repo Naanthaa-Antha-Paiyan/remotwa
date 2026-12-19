@@ -4,7 +4,7 @@ import { decodeProgram, renderProgram, validateAndCompile } from './scene';
 import { DEFAULT_SCENARIO, SCENARIO_PRESETS, scenarioVars } from './sceneStore';
 import { layoutWarnings } from './model';
 import { renderPageOps } from './scene';
-import { DEFAULT_SCENE, FACTORY_SCENE } from './default';
+import { BENTO_SCENE, DEFAULT_SCENE, FACTORY_SCENE } from './default';
 
 const stub = (s: object) => validateAndCompile(s);
 
@@ -26,8 +26,8 @@ describe('looks', () => {
   it('the "show a message when a key is pressed" option is off by default in every look', () => {
     for (const p of PRESETS) { expect(p.defaults.banner, p.id).toBe(false); expect(buildPreset(p.id, {}).pages.some((pg) => pg.id.startsWith('banner')), p.id).toBe(false); }
   });
-  it('factory options: no banner pages, hidden rows close up, last-action line and battery can go', () => {
-    const f = (o: Record<string, boolean>) => buildPreset('default', o);
+  it('classic options: no banner pages, hidden rows close up, last-action line and battery can go', () => {
+    const f = (o: Record<string, boolean>) => buildPreset('classic', o);
     expect(f({ banner: false }).pages.map((p) => p.id)).toEqual(['home']);
     const home = f({ banner: false, ac: false, last: false, battery: false }).pages[0].widgets;
     expect(home.map((w) => (w.t === 'text' ? w.y : -1))).toEqual([12, 24]);
@@ -59,6 +59,24 @@ describe('looks', () => {
     const t = renderProgram(prog({ size: 'huge', line1: 'This is far too long {x}' }), scenarioVars(DEFAULT_SCENARIO)).ops[0] as { text: string };
     expect(t.text.length).toBeLessThanOrEqual(fitChars('logisoso20')); expect(t.text).not.toMatch(/[{}]/);
     expect(stub(buildPreset('nametag', { line1: '' })).problems).toEqual([]);
+  });
+  it('factory look is Bento and shows bold crossed-out Bluetooth icon when disconnected', () => {
+    expect(PRESETS[0].id).toBe('default');
+    expect(buildPreset('default', {})).toEqual(FACTORY_SCENE);
+    expect(buildPreset('default', {})).toEqual(BENTO_SCENE);
+    const prog = decodeProgram(stub(FACTORY_SCENE).bytes!);
+    const ops = (patch: Record<string, unknown>) =>
+      renderProgram(prog, scenarioVars({ ...DEFAULT_SCENARIO, ...patch })).ops;
+    const texts = (patch: Record<string, unknown>) =>
+      ops(patch).filter((x) => x.op === 'text').map((x) => (x as { text: string }).text);
+    expect(texts({ fanOn: true, fanSpeed: 3, acOn: false, lightOn: false, battery: 91, usb: false, ble: true, last: '' }))
+      .toEqual(['F', '3', 'AC', 'off', 'LT', 'off', '91%', 'Ready']);
+    expect(ops({ ble: true }).some((x) => x.op === 'icon')).toBe(true);
+    expect(ops({ ble: true }).some((x) => x.op === 'bitmap')).toBe(false);
+    expect(texts({ fanOn: false, acOn: true, acTemp: 24, lightOn: true, usb: true, ble: false, last: 'AC ON' }))
+      .toEqual(['F', 'off', 'AC', '24C', 'LT', 'on', 'USB', 'AC ON']);
+    expect(ops({ ble: false }).some((x) => x.op === 'icon')).toBe(false);
+    expect(ops({ ble: false }).some((x) => x.op === 'bitmap')).toBe(true);
   });
   it('no preset puts anything off the screen with its default options', () => {
     for (const p of PRESETS) {

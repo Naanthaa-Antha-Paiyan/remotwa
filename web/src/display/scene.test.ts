@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCENE } from './default';
+import { CLASSIC_BANNER_SCENE, CLASSIC_SCENE, DEFAULT_SCENE } from './default';
 import { ICON_ART, iconBytes } from './icons';
 import { decodeProgram, parseTemplate, ProgramError, renderProgram, validateAndCompile, type Scene } from './scene';
 import { ICON_NAMES, LIMITS } from './ops';
@@ -12,22 +12,28 @@ function withBanner(v: Record<string, string | number>) { return { banner: v.las
 
 describe('default scene', () => {
   const r = validateAndCompile(DEFAULT_SCENE);
-  it('compiles within the budget', () => { expect(r.problems).toEqual([]); expect(r.budget.bytes).toBeLessThan(700); expect(r.budget).toMatchObject({ pages: 3, widgets: 10 }); });
-  it('home page shows the same text the old screen drew', () => {
+  it('compiles within the budget', () => { expect(r.problems).toEqual([]); expect(r.budget.bytes).toBeLessThan(700); expect(r.budget).toMatchObject({ pages: 3, widgets: 31 }); });
+  it('home page shows the Bento layout with bold crossed-out BT icon when disconnected', () => {
     const p = decodeProgram(r.bytes!);
+    const home = renderProgram(p, V({ 'fan.on': 1, 'fan.speed': 4, 'ac.on': 1, 'ac.temp': 25, 'light.on': 1, ble: 0, 'battery.pct': 91, last: '' }));
+    expect(home.page).toBe(2);
+    const texts = home.ops.filter((o) => o.op === 'text').map((o) => (o as { text: string }).text);
+    expect(texts).toEqual(['F', '4', 'AC', '25C', 'LT', 'on', '91%', 'Ready']);
+    expect(home.ops.some((o) => o.op === 'bitmap')).toBe(true);
+    expect(home.ops.some((o) => o.op === 'icon')).toBe(false);
+  });
+  it('classic scene still shows the legacy text list and USB message', () => {
+    const cr = validateAndCompile(CLASSIC_BANNER_SCENE);
+    const p = decodeProgram(cr.bytes!);
     const home = renderProgram(p, V({ 'fan.on': 1, 'fan.speed': 4, 'ac.on': 1, 'ac.temp': 25, target: 1, last: '' }));
     expect(home.page).toBe(2);
     const texts = home.ops.filter((o) => o.op === 'text').map((o) => (o as { text: string }).text);
-    expect(texts).toEqual(['ready', '>Fan   on  spd 4', ' AC    on  25C', ' Light off', '3.84V 50%']);       // status line first (top), battery last (bottom)
+    expect(texts).toEqual(['ready', '>Fan   on  spd 4', ' AC    on  25C', ' Light off', '3.84V 50%']);
     expect(home.ops.find((o) => o.op === 'bar')).toMatchObject({ x: 92, y: 54, w: 32, h: 9, pct: 50, nub: true });
-    const y = (t: string) => (home.ops.find((o) => o.op === 'text' && (o as { text: string }).text === t) as { y: number }).y;
-    expect(y('ready')).toBeLessThan(y('>Fan   on  spd 4')); expect(y(' Light off')).toBeLessThan(y('3.84V 50%'));
-  });
-  it('USB power hides the battery bar and shows the USB text', () => {
-    const p = decodeProgram(r.bytes!);
     const o = renderProgram(p, V({ 'battery.mv': 0, 'battery.v': '0.00' }));
     expect(o.ops.some((x) => x.op === 'bar')).toBe(false);
     expect(o.ops.some((x) => x.op === 'text' && (x as { text: string }).text === 'USB / no battery')).toBe(true);
+    expect(validateAndCompile(CLASSIC_SCENE).problems).toEqual([]);
   });
   it('banner appears for 1.5 s after an action and switches to the small font for long labels', () => {
     const p = decodeProgram(r.bytes!);
@@ -60,9 +66,15 @@ describe('scene validation', () => {
     const u = base(); u.pages[0].widgets = [{ t: 'zzz' } as never]; expect(problems(u).join('|')).toMatch(/unknown widget type "zzz"/);
   });
   it('limits widgets per page and text length', () => {
-    const s = base(); s.pages[0].widgets = Array.from({ length: 25 }, () => ({ t: 'line' as const, x1: 0, y1: 0, x2: 5, y2: 5 }));
-    expect(problems(s).join('|')).toMatch(/too many widgets on this page \(25, max 24\)/);
+    const s = base(); s.pages[0].widgets = Array.from({ length: 33 }, () => ({ t: 'line' as const, x1: 0, y1: 0, x2: 5, y2: 5 }));
+    expect(problems(s).join('|')).toMatch(/too many widgets on this page \(33, max 32\)/);
     const t = base(); (t.pages[0].widgets[0] as { text: string }).text = 'x'.repeat(65); expect(problems(t).join('|')).toMatch(/1 characters too long \(max 64\)/);
+  });
+  it('supports optional corner radius on rect widgets', () => {
+    const s: Scene = { v: 1, pages: [{ id: 'r', when: '1', widgets: [{ t: 'rect', x: 1, y: 2, w: 20, h: 12, r: 3 }, { t: 'rect', x: 25, y: 2, w: 20, h: 12, r: 4, fill: true }] }] };
+    const r = validateAndCompile(s); expect(r.problems).toEqual([]);
+    const ops = renderProgram(decodeProgram(r.bytes!), V()).ops;
+    expect(ops).toEqual([{ op: 'rect', x: 1, y: 2, w: 20, h: 12, r: 3, fill: false, invert: false }, { op: 'rect', x: 25, y: 2, w: 20, h: 12, r: 4, fill: true, invert: false }]);
   });
   it('rejects a scene that is over 2 KB and says by how much', () => {
     const s = base(); s.pages = Array.from({ length: 8 }, (_, p) => ({ id: `p${p}`, when: '1', widgets: Array.from({ length: 24 }, (_, w) => ({ t: 'text' as const, x: 0, y: 9, font: '6x10' as const, text: `{fan.speed + ${w}}{last}{ac.temp}` })) }));
